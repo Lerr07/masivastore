@@ -1,0 +1,164 @@
+"use client";
+
+// Tab Pengaturan — titik paling rawan di seluruh panel.
+//
+// Aturan DESIGN.md: "The 5-second refresh must never re-render this tab while editing."
+// Caranya bukan menahan refresh, tapi memisahkan sumber data:
+//   - `useFetch` mengambil /properties SEKALI (URL-nya stabil, jadi poll 5 detik di
+//     provider tidak memicunya);
+//   - nilai form hidup di state lokal komponen ini, tidak diturunkan dari `rows`.
+// Hasilnya: tabel server di belakang boleh berdenyut tiap 5 detik, form tidak tersentuh.
+
+import { useEffect, useMemo, useState } from "react";
+import { useToast } from "@/components/providers/ToastProvider";
+import { Panel } from "@/components/ui/Panel";
+import { ErrorBanner } from "@/components/ui/States";
+import { useFetch } from "@/hooks/useFetch";
+import { jpost } from "@/lib/api";
+import { PROP_ENUM, PROP_ORDER, groupOf, labelOf } from "@/lib/serverProperties";
+import type { ServerRow } from "@/lib/types";
+
+type Prop = { key: string; value: string };
+type Payload = { items?: Prop[] };
+
+type SaveResult = { changed?: Record<string, string>; restart_needed?: boolean };
+
+export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () => void }) {
+  const url = `/api/server/${encodeURIComponent(row.id)}/properties`;
+  const { data, error, loading, reload } = useFetch<Payload>(url);
+  const { show } = useToast();
+
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  // Snapshot dari server: satu-satunya saat form ditimpa.
+  const base = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const item of data?.items ?? []) map[item.key] = item.value;
+    return map;
+  }, [data]);
+
+  useEffect(() => {
+    if (!data?.items) return;
+    setValues(base);
+  }, [base, data]);
+
+  const dirtyKeys = Object.keys(values).filter((k) => values[k] !== base[k]);
+  const dirty = dirtyKeys.length > 0;
+
+  const groups = useMemo(() => {
+    const buckets = new Map<string, Prop[]>();
+    for (const item of data?.items ?? []) {
+      const g = groupOf(item.key);
+      const list = buckets.get(g) ?? [];
+      list.push(item);
+      buckets.set(g, list);
+    }
+    return PROP_ORDER.map((name) => ({ name, items: buckets.get(name) ?? [] })).filter((g) => g.items.length > 0);
+  }, [data]);
+
+  const save = async () => {
+    if (!dirty) return show("tidak ada perubahan", "err");
+
+    const changes: Record<string, string> = {};
+    for (const key of dirtyKeys) changes[key] = values[key];
+
+    setSaving(true);
+    try {
+      const res = await jpost<{ result?: SaveResult }>(url, { changes });
+      const result = res.result ?? {};
+      const count = Object.keys(result.changed ?? {}).length;
+      show(`${count} pengaturan disimpan`);
+
+      if (result.restart_needed && window.confirm("Perubahan ini baru berlaku setelah restart. Restart sekarang?")) {
+        await jpost(`/api/server/${encodeURIComponent(row.id)}/action`, { action: "restart" });
+        show("restart dikirim");
+      }
+
+      reload();
+      onChanged();
+    } catch (e) {
+      show(`gagal: ${(e as Error).message}`, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Panel
+      title="Pengaturan dunia"
+      sub="server.properties"
+      right={
+        <>
+          {dirty ? <span className="chip p">{dirtyKeys.length} perubahan belum disimpan</span> : null}
+          <button type="button" className="ghost" onClick={reload} disabled={saving || loading}>
+            Muat ulang
+          </button>
+          <button type="button" className="p" onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? "Menyimpan…" : "Simpan"}
+          </button>
+        </>
+      }
+    >
+      <div className="pad">
+        {error ? <ErrorBanner message={`server.properties tidak terbaca: ${error}`} onRetry={reload} /> : null}
+
+        {loading && !data ? (
+          <div className="skel" style={{ height: 120 }} />
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            {groups.map((group) => (
+              <div className="set-group" key={group.name}>
+                <h3>
+                  {group.name} <span>{group.items.length}</span>
+                </h3>
+                <div className="set-grid">
+                  {group.items.map((item) => {
+                    const options = PROP_ENUM[item.key];
+                    const changed = values[item.key] !== base[item.key];
+                    return (
+                      <div className={changed ? "set dirty" : "set"} key={item.key}>
+                        <label htmlFor={`prop-${item.key}`}>
+                          {labelOf(item.key)}
+                          {labelOf(item.key) !== item.key ? (
+                            <span className="mut" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 10.5 }}>
+                              {item.key}
+                            </span>
+                          ) : null}
+                        </label>
+                        {options ? (
+                          <select
+                            id={`prop-${item.key}`}
+                            value={values[item.key] ?? ""}
+                            onChange={(e) => setValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
+                          >
+                            {options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id={`prop-${item.key}`}
+                            type="text"
+                            value={values[item.key] ?? ""}
+                            onChange={(e) => setValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="hint" style={{ margin: "12px 0 0" }}>
+          Perubahan pada port, online-mode, dan RCON baru berlaku setelah restart.
+        </p>
+      </div>
+    </Panel>
+  );
+}

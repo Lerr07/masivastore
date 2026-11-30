@@ -1,0 +1,34 @@
+import type { Metadata, Viewport } from "next";
+import { ToastProvider } from "@/components/providers/ToastProvider";
+import "./globals.css";
+
+// Root layout sengaja tanpa shell: /login harus bisa tampil penuh tanpa sidebar.
+// Shell panel pindah ke app/(panel)/layout.tsx — URL tidak berubah karena route group.
+
+// viewportFit: "cover" wajib — tanpanya env(safe-area-inset-*) di bawah tetap 0,
+// jadi tabbar menempel ke sudut membulat/home indicator.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+export const metadata: Metadata = {
+  title: "MC Manager",
+  description: "Dashboard server Minecraft: status, pemain, TPS, backup, dan agent per mesin.",
+};
+
+// Dipasang sebelum paint supaya tidak ada kedip terang→gelap. Body sudah ada saat
+// skrip ini jalan (diletakkan sebagai anak pertama <body>), jadi tidak perlu DOMContentLoaded.
+const THEME_SCRIPT = `try{if(localStorage.getItem('mcm-dark')==='1')document.body.classList.add('dark')}catch(e){}`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="id">
+      <body suppressHydrationWarning>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <ToastProvider>{children}</ToastProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,48 @@
+"use client";
+
+// Bar bawah ponsel: navigasi utama, CTA "Buat server" jadi slot tengah.
+// Hanya dirender di bawah 861px (CSS), sidebar desktop tetap pemilik navigasi.
+// Tidak ada FAB mengambang: aksi utama duduk di dalam bar, jadi tidak pernah
+// menutupi tombol baris terakhir tabel.
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Icon } from "./Icon";
+
+const TABS = [
+  { href: "/", label: "Dashboard", icon: "dash" },
+  { href: "/servers", label: "Servers", icon: "servers" },
+  { href: "/new", label: "Buat server", icon: "plus", cta: true },
+  { href: "/mods", label: "Mods", icon: "mods" },
+  { href: "/backups", label: "Backup", icon: "backups" },
+] as const;
+
+export function BottomBar({ role = "owner" }: { role?: "owner" | "member" }) {
+  const pathname = usePathname();
+  const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const MEMBER_TABS = [
+    { href: "/", label: "Dashboard", icon: "dash" },
+    { href: "/servers", label: "Servers", icon: "servers" },
+    { href: "/order", label: "Sewa", icon: "cart", cta: true },
+    { href: "/saldo", label: "Saldo", icon: "wallet" },
+    { href: "/account", label: "Akun", icon: "user" },
+  ] as const;
+  const tabs = role === "member" ? MEMBER_TABS : TABS;
+
+  return (
+    <nav className="tabbar" aria-label="Navigasi utama">
+      {tabs.map((t) => (
+        <Link
+          key={t.href}
+          href={t.href}
+          className={[active(t.href) ? "on" : "", "cta" in t && t.cta ? "cta" : ""].filter(Boolean).join(" ")}
+          aria-current={active(t.href) ? "page" : undefined}
+          style={{ textDecoration: "none" }}
+        >
+          <Icon name={t.icon} />
+          <span>{t.label}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}

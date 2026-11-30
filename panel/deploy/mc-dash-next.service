@@ -1,0 +1,27 @@
+[Unit]
+Description=MC Manager panel (Next.js)
+Documentation=file:/opt/mc-dash-next/deploy/CUTOVER.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/mc-dash-next
+Environment=NODE_ENV=production
+Environment=PORT=8080
+EnvironmentFile=-/etc/mc-dash-next.env
+
+# Jalankan langsung binary next, bukan `npx`: systemd tidak punya PATH interaktif.
+# Node dipasang di /opt/node (tarball resmi, tidak mengubah repo apt).
+ExecStart=/opt/node/bin/node /opt/mc-dash-next/node_modules/next/dist/bin/next start -p 8080
+
+Restart=always
+RestartSec=5
+
+# Panel tidak butuh root. Yang butuh root hanya agent.py (unit terpisah).
+User=mcpanel
+Group=mcpanel
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

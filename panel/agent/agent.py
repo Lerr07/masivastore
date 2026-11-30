@@ -1,0 +1,1371 @@
+#!/usr/bin/env python3
+"""MC agent — pengganti agent.py panel lama. Stdlib saja.
+
+Satu proses = satu server (satu folder MC_DIR + satu systemd unit + satu port agent).
+Instance tambahan dijalankan dengan --conf lain; dipakai /provision untuk melahirkan
+server baru tanpa menyentuh agent yang sudah ada.
+
+Protokol: HTTP + header `X-Agent-Token`. Semua path kecuali /health butuh token.
+Bentuk data mengikuti lib/types.ts panel (AgentStatus, Metrics, NodeCapacity).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+DEFAULT_CONF = os.environ.get("MC_AGENT_CONF", "/etc/mc-agent.conf")
+UA = "mc-agent/2.0"
+TIMEOUT = 20
+
+CONF: dict[str, str] = {}
+LOCK = threading.Lock()
+PROGRESS: dict[str, object] = {"pct": 0, "phase": "idle", "failed": False, "ts": 0.0}
+CPU_LAST: dict[str, tuple[float, float]] = {}
+
+PERF_MODS = ["lithium", "ferrite-core", "krypton", "c2me-fabric", "vmp-fabric"]
+PERF_PLUGINS = ["spark", "chunky"]
+PLUGIN_LOADERS = {"paper", "purpur", "spigot", "bukkit"}
+
+
+# ---------------------------------------------------------------- conf & util
+
+
+def load_conf(path: str = DEFAULT_CONF) -> dict[str, str]:
+    conf: dict[str, str] = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                conf[key.strip()] = value.strip()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print(f"conf tidak terbaca: {exc}", file=sys.stderr)
+    return conf
+
+
+def conf(key: str, default: str = "") -> str:
+    return CONF.get(key, default)
+
+
+def mc_dir() -> Path:
+    return Path(conf("MC_DIR", "/opt/minecraft"))
+
+
+def service() -> str:
+    return conf("SERVICE", "minecraft")
+
+
+def backup_dir() -> Path:
+    return Path(conf("BACKUP_DIR", "/var/backups/minecraft"))
+
+
+def agent_port() -> int:
+    return int(conf("PORT", "8090") or 8090)
+
+
+def loader() -> str:
+    return (conf("LOADER", "fabric") or "fabric").lower()
+
+
+def mods_dir() -> Path:
+    return mc_dir() / ("plugins" if loader() in PLUGIN_LOADERS else "mods")
+
+
+def run(cmd: list[str] | str, timeout: int = TIMEOUT, cwd: str | None = None) -> tuple[int, str]:
+    shell = isinstance(cmd, str)
+    try:
+        proc = subprocess.run(cmd, shell=shell, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+    except subprocess.TimeoutExpired:
+        return 124, "timeout"
+    except FileNotFoundError as exc:
+        return 127, str(exc)
+
+
+def svc_active() -> str:
+    code, out = run(["systemctl", "is-active", service()], timeout=8)
+    state = out.strip().splitlines()[0] if out.strip() else ""
+    return state or ("active" if code == 0 else "unknown")
+
+
+def svc_since() -> str:
+    _, out = run(["systemctl", "show", "-p", "ActiveEnterTimestamp", "--value", service()], timeout=8)
+    return out.strip()
+
+
+def svc_pid(name: str | None = None) -> int | None:
+    _, out = run(["systemctl", "show", "-p", "MainPID", "--value", name or service()], timeout=8)
+    try:
+        pid = int(out.strip())
+    except ValueError:
+        return None
+    return pid if pid > 0 else None
+
+
+def java_bin() -> str:
+    for cand in ("/opt/java/bin/java", "/usr/bin/java"):
+        if os.path.exists(cand):
+            return cand
+    return "java"
+
+
+def read_props() -> dict[str, str]:
+    props: dict[str, str] = {}
+    path = mc_dir() / "server.properties"
+    if not path.exists():
+        return props
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        props[key.strip()] = value.strip()
+    return props
+
+
+def write_props(changes: dict[str, str]) -> None:
+    path = mc_dir() / "server.properties"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in lines:
+        if "=" in line and not line.lstrip().startswith("#"):
+            key = line.split("=", 1)[0].strip()
+            if key in changes:
+                out.append(f"{key}={changes[key]}")
+                seen.add(key)
+                continue
+        out.append(line)
+    for key, value in changes.items():
+        if key not in seen:
+            out.append(f"{key}={value}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def read_log(lines: int = 120) -> list[str]:
+    path = mc_dir() / "logs" / "latest.log"
+    if not path.exists():
+        return []
+    try:
+        data = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [line.rstrip() for line in data[-lines:]]
+
+
+def proc_stats(pid: int | None) -> tuple[float | None, int | None]:
+    """(cpu_pct, mem_used_mb) untuk satu pid. cpu None pada sampel pertama."""
+    if not pid or not os.path.exists(f"/proc/{pid}"):
+        return None, None
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text().split()
+        ticks = float(stat[13]) + float(stat[14])
+        now = time.time()
+        hz = os.sysconf("SC_CLK_TCK")
+        cpu = None
+        prev = CPU_LAST.get(str(pid))
+        if prev:
+            dt = now - prev[0]
+            if dt > 0.2:
+                cpu = round((ticks - prev[1]) / hz / dt * 100, 1)
+        CPU_LAST[str(pid)] = (now, ticks)
+        mem_kb = 0
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                mem_kb = int(line.split()[1])
+                break
+        return cpu, round(mem_kb / 1024)
+    except (OSError, ValueError, IndexError):
+        return None, None
+
+
+def dir_mb(path: Path) -> float:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.path.getsize(os.path.join(root, name))
+            except OSError:
+                pass
+    return round(total / 1_048_576, 2)
+
+
+def unit_path(name: str | None = None) -> Path:
+    return Path("/etc/systemd/system") / f"{name or service()}.service"
+
+
+def unit_text(name: str | None = None) -> str:
+    try:
+        return unit_path(name).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def unit_write(name: str, text: str) -> None:
+    unit_path(name).write_text(text, encoding="utf-8")
+    run(["systemctl", "daemon-reload"], timeout=30)
+
+
+def unit_exec(text: str) -> str:
+    for line in text.splitlines():
+        if line.startswith("ExecStart="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def unit_mem_mb(text: str) -> int | None:
+    match = re.search(r"^MemoryMax=(\d+)M", text, re.M)
+    return int(match.group(1)) if match else None
+
+
+def unit_cpu_pct(text: str) -> int | None:
+    match = re.search(r"^CPUQuota=(\d+)%", text, re.M)
+    return int(match.group(1)) if match else None
+
+
+def jvm_heap_mb(exec_line: str) -> tuple[int | None, int | None]:
+    def to_mb(m: re.Match[str] | None) -> int | None:
+        if not m:
+            return None
+        value = int(m.group(1))
+        return value * 1024 if m.group(2).lower() == "g" else value
+
+    return (
+        to_mb(re.search(r"-Xms(\d+)([MmGg])", exec_line)),
+        to_mb(re.search(r"-Xmx(\d+)([MmGg])", exec_line)),
+    )
+
+
+def safe_join(root: Path, rel: str) -> Path:
+    target = (root / rel.lstrip("/")).resolve()
+    root_r = root.resolve()
+    if target != root_r and root_r not in target.parents:
+        raise ValueError("path di luar folder server")
+    return target
+
+
+def write_file_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+# ------------------------------------------------------------------- RCON
+
+
+class RconError(RuntimeError):
+    pass
+
+
+def rcon(cmd: str, timeout: float = 6.0) -> str:
+    host = conf("RCON_HOST", "127.0.0.1")
+    port = int(conf("RCON_PORT", "25575") or 25575)
+    password = conf("RCON_PASS", "")
+    if not password:
+        raise RconError("RCON_PASS belum diisi di conf")
+
+    def packet(pid: int, ptype: int, body: str) -> bytes:
+        payload = struct.pack("<ii", pid, ptype) + body.encode("utf-8") + b"\x00\x00"
+        return struct.pack("<i", len(payload)) + payload
+
+    def recv(sock: socket.socket) -> tuple[int, int, str]:
+        raw = sock.recv(4)
+        if len(raw) < 4:
+            raise RconError("koneksi RCON tertutup")
+        (length,) = struct.unpack("<i", raw)
+        data = b""
+        while len(data) < length:
+            chunk = sock.recv(length - len(data))
+            if not chunk:
+                break
+            data += chunk
+        pid, ptype = struct.unpack("<ii", data[:8])
+        return pid, ptype, data[8:-2].decode("utf-8", "replace")
+
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(packet(1, 3, password))
+        pid, _ptype, _body = recv(sock)
+        if pid == -1:
+            raise RconError("password RCON salah")
+        sock.sendall(packet(2, 2, cmd))
+        _pid, _ptype, body = recv(sock)
+        return body
+
+
+def rcon_players() -> tuple[list[str], int | None, str]:
+    try:
+        out = rcon("list")
+    except (RconError, OSError, ValueError) as exc:
+        return [], None, str(exc)
+    online: list[str] = []
+    maximum: int | None = None
+    match = re.search(r"max of (\d+)", out)
+    if match:
+        maximum = int(match.group(1))
+    if ":" in out:
+        names = out.split(":", 1)[1].strip()
+        if names and "no players online" not in names.lower():
+            online = [n.strip() for n in names.split(",") if n.strip()]
+    return online, maximum, ""
+
+
+def rcon_tps() -> list[float] | None:
+    for cmd in ("tps", "spark tps"):
+        try:
+            out = rcon(cmd)
+        except (RconError, OSError, ValueError):
+            continue
+        nums = re.findall(r"(\d+\.\d+)", out)
+        if len(nums) >= 3:
+            return [round(float(n), 2) for n in nums[:3]]
+    return None
+
+
+# --------------------------------------------------------------- HTTP & unduh
+
+
+def http_json(url: str, payload: dict | None = None, timeout: int = 30) -> dict:
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 - API publik
+        return json.loads(res.read().decode())
+
+
+def download(url: str, dest: Path, timeout: int = 300) -> int:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    written = 0
+    with urllib.request.urlopen(req, timeout=timeout) as res, open(dest, "wb") as fh:  # noqa: S310
+        while True:
+            chunk = res.read(262144)
+            if not chunk:
+                break
+            fh.write(chunk)
+            written += len(chunk)
+    return written
+
+
+def set_progress(pct: int | None = None, phase: str | None = None, failed: bool = False) -> None:
+    with LOCK:
+        if pct is not None:
+            PROGRESS["pct"] = pct
+        if phase is not None:
+            PROGRESS["phase"] = phase
+        PROGRESS["failed"] = failed
+        PROGRESS["ts"] = time.time()
+
+
+# --------------------------------------------------------------- data server
+
+
+def sample() -> dict:
+    props = read_props()
+    pid = svc_pid()
+    cpu, mem_used = proc_stats(pid)
+    players, max_players, rcon_err = rcon_players()
+    world_mb = round(sum(dir_mb(mc_dir() / w) for w in ("world", "world_nether", "world_the_end")), 2)
+    text = unit_text()
+    mem_limit = unit_mem_mb(text) or int(conf("MEM_LIMIT_MB", "2048") or 2048)
+    disk = shutil.disk_usage(str(mc_dir() if mc_dir().exists() else "/"))
+    jars: list[str] = []
+    if mods_dir().is_dir():
+        jars = sorted(p.name for p in mods_dir().iterdir() if re.search(r"\.jar(\.disabled)?$", p.name, re.I))
+    version_file = mc_dir() / "version.txt"
+
+    return {
+        "slug": conf("SLUG", mc_dir().name),
+        "name": conf("MC_NAME", socket.gethostname()),
+        "service": svc_active(),
+        "host": socket.gethostname(),
+        "port": int(props.get("server-port", conf("MC_PORT", "25565")) or 25565),
+        "players": players,
+        "max_players": max_players if max_players is not None else int(props.get("max-players", "20") or 20),
+        "tps": rcon_tps(),
+        "cpu": cpu,
+        "mem_used": mem_used,
+        "mem_limit": mem_limit,
+        "mem_pct": round(mem_used / mem_limit * 100, 1) if mem_used and mem_limit else None,
+        "mc_version": version_file.read_text().strip() if version_file.exists() else conf("MC_VERSION", ""),
+        "loader": loader(),
+        "motd": props.get("motd", ""),
+        "since": svc_since(),
+        "load": " ".join(f"{v:.2f}" for v in os.getloadavg()) if hasattr(os, "getloadavg") else "",
+        "uptime": int(float(Path("/proc/uptime").read_text().split()[0])),
+        "disk_used": round(disk.used / 1_073_741_824, 2),
+        "disk_total": round(disk.total / 1_073_741_824, 2),
+        "net_in": None,
+        "net_out": None,
+        "world_mb": world_mb,
+        "mods": jars,
+        "rcon": not rcon_err,
+        "rcon_err": rcon_err,
+        "online_mode": props.get("online-mode", "true") == "true",
+        "log": read_log(),
+    }
+
+
+def metrics() -> dict:
+    pid = svc_pid()
+    cpu, mem_used = proc_stats(pid)
+    text = unit_text()
+    mem_limit = unit_mem_mb(text) or int(conf("MEM_LIMIT_MB", "2048") or 2048)
+    players, _max, _err = rcon_players()
+    return {
+        "ts": round(time.time(), 3),
+        "service": svc_active(),
+        "cpu": cpu,
+        "mem_used": mem_used,
+        "mem_limit": mem_limit,
+        "mem_pct": round(mem_used / mem_limit * 100, 1) if mem_used and mem_limit else None,
+        "tps": rcon_tps(),
+        "players": players,
+    }
+
+
+def node_capacity() -> dict:
+    cores = os.cpu_count() or 1
+    mem_kb = 0
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith("MemTotal:"):
+            mem_kb = int(line.split()[1])
+            break
+    load1 = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
+    disk = shutil.disk_usage("/")
+
+    alloc_cpu = 0
+    alloc_mem = 0
+    services: list[dict] = []
+    for unit in sorted(Path("/etc/systemd/system").glob("mc-*.service")):
+        text = unit_text(unit.stem)
+        cpu_pct = unit_cpu_pct(text)
+        mem_mb = unit_mem_mb(text)
+        if cpu_pct:
+            alloc_cpu += cpu_pct
+        if mem_mb:
+            alloc_mem += mem_mb
+        used_cpu, used_mem = proc_stats(svc_pid(unit.stem))
+        services.append({"unit": unit.stem, "cpu_pct": used_cpu, "mem_mb": used_mem})
+
+    total_mem = round(mem_kb / 1024)
+    return {
+        "cores": cores,
+        "mem_mb": total_mem,
+        "load1": load1,
+        "disk_gb_total": round(disk.total / 1_073_741_824, 1),
+        "disk_gb_used": round(disk.used / 1_073_741_824, 1),
+        "disk_gb_free": round(disk.free / 1_073_741_824, 1),
+        "alloc": {"cpu_pct": alloc_cpu, "mem_mb": alloc_mem},
+        "free": {"cpu_pct": round(cores * 100 - alloc_cpu, 1), "mem_mb": total_mem - alloc_mem},
+        "services": services,
+    }
+
+
+# ---------------------------------------------------------------- berkas
+
+
+def files_list(rel: str) -> dict:
+    root = mc_dir()
+    target = safe_join(root, rel)
+    if not target.is_dir():
+        raise ValueError("bukan folder")
+    items = []
+    for entry in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+        try:
+            stat = entry.stat()
+        except OSError:
+            continue
+        items.append({
+            "name": entry.name,
+            "dir": entry.is_dir(),
+            "size": 0 if entry.is_dir() else stat.st_size,
+            "mtime": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(stat.st_mtime)),
+            "text": entry.is_file() and stat.st_size < 2_000_000,
+        })
+    return {"dir": "" if target == root else str(target.relative_to(root)), "root": str(root), "items": items}
+
+
+def files_read(rel: str) -> dict:
+    target = safe_join(mc_dir(), rel)
+    if not target.is_file():
+        raise ValueError("berkas tidak ada")
+    if target.stat().st_size > 8_000_000:
+        raise ValueError("berkas terlalu besar untuk editor")
+    return {"path": rel, "content": target.read_text(encoding="utf-8", errors="replace"), "size": target.stat().st_size}
+
+
+def files_write(rel: str, content: str) -> dict:
+    target = safe_join(mc_dir(), rel)
+    write_file_atomic(target, content.encode("utf-8"))
+    return {"output": f"tersimpan: {rel}", "result": {"name": target.name, "mb": round(target.stat().st_size / 1_048_576, 3)}}
+
+
+def files_zip(rel: str) -> dict:
+    target = safe_join(mc_dir(), rel)
+    if not target.exists():
+        raise ValueError("path tidak ada")
+    out = target.with_name(target.name + ".zip") if target.is_file() else target.with_suffix(".zip")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        if target.is_dir():
+            for path in target.rglob("*"):
+                if path.is_file():
+                    zf.write(path, path.relative_to(target.parent))
+        else:
+            zf.write(target, target.name)
+    return {"output": f"zip dibuat: {out.name}", "result": {"name": out.name, "mb": round(out.stat().st_size / 1_048_576, 2)}}
+
+
+def files_upload(rel_dir: str, name: str, b64: str) -> dict:
+    folder = safe_join(mc_dir(), rel_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = safe_join(folder, Path(name).name)
+    data = base64.b64decode(b64)
+    write_file_atomic(dest, data)
+    return {"output": f"{dest.name} diunggah ({round(len(data) / 1_048_576, 2)} MB)"}
+
+
+# ---------------------------------------------------------------- backup
+
+
+def backups_list() -> dict:
+    folder = backup_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    items = []
+    for entry in folder.iterdir():
+        if not entry.is_file():
+            continue
+        stat = entry.stat()
+        items.append({
+            "name": entry.name,
+            "mb": round(stat.st_size / 1_048_576, 2),
+            "mtime": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(stat.st_mtime)),
+        })
+    items.sort(key=lambda x: x["mtime"], reverse=True)
+    return {"items": items, "dir": str(folder)}
+
+
+def backup_worlds(name: str | None = None) -> dict:
+    folder = backup_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    label = re.sub(r"[^a-z0-9-]+", "-", conf("MC_NAME", mc_dir().name).lower()).strip("-") or "server"
+    out = folder / (name or f"{label}-{stamp}.tar.gz")
+    targets = [p for p in ("world", "world_nether", "world_the_end") if (mc_dir() / p).exists()]
+    if not targets:
+        targets = [p.name for p in mc_dir().iterdir() if p.is_dir() and p.name not in {"logs", "libraries", "versions"}] if mc_dir().is_dir() else []
+    with tarfile.open(out, "w:gz") as tar:
+        for rel in targets:
+            tar.add(mc_dir() / rel, arcname=rel)
+    return {"name": out.name, "mb": round(out.stat().st_size / 1_048_576, 2), "output": f"backup dibuat: {out.name}"}
+
+
+def restore_backup(name: str) -> dict:
+    src = safe_join(backup_dir(), name)
+    if not src.is_file():
+        raise ValueError("arsip tidak ada")
+    run(["systemctl", "stop", service()], timeout=120)
+    safety = backup_worlds(f"pre-restore-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz") if (mc_dir() / "world").exists() else {"name": None}
+    with tarfile.open(src) as tar:
+        for member in tar.getmembers():
+            if member.name.startswith("/") or ".." in Path(member.name).parts:
+                continue
+            tar.extract(member, path=mc_dir(), filter="data") if sys.version_info >= (3, 12) else tar.extract(member, path=mc_dir())
+    run(["systemctl", "start", service()], timeout=120)
+    return {"output": f"dipulihkan dari {name}", "safety_backup": safety.get("name")}
+
+
+def backups_zip(name: str) -> dict:
+    src = safe_join(backup_dir(), name)
+    if not src.is_file():
+        raise ValueError("arsip tidak ada")
+    out = src.with_suffix(".zip")
+    with tarfile.open(src) as tar, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            fh = tar.extractfile(member)
+            if fh is not None:
+                zf.writestr(member.name, fh.read())
+    return {"output": f"zip dibuat: {out.name}", "result": {"name": out.name, "mb": round(out.stat().st_size / 1_048_576, 2)}}
+
+
+# ---------------------------------------------------------------- mods
+
+
+def mods_index_path() -> Path:
+    return mods_dir() / "mods.json"
+
+
+def mods_index_load() -> dict[str, str]:
+    try:
+        return json.loads(mods_index_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def mods_index_save(index: dict[str, str]) -> None:
+    mods_dir().mkdir(parents=True, exist_ok=True)
+    mods_index_path().write_text(json.dumps(index, indent=2, sort_keys=True))
+
+
+def mods_list() -> dict:
+    jars: list[str] = []
+    if mods_dir().is_dir():
+        jars = sorted(p.name for p in mods_dir().iterdir() if re.search(r"\.jar(\.disabled)?$", p.name, re.I))
+    return {"jars": jars, "index": mods_index_load()}
+
+
+def modrinth_search(query: str, limit: int, offset: int) -> dict:
+    project_type = "plugin" if loader() in PLUGIN_LOADERS else "mod"
+    facets = [[f"project_type:{project_type}"]]
+    if loader() == "fabric":
+        facets.append(["categories:fabric"])
+    url = "https://api.modrinth.com/v2/search?" + urllib.parse.urlencode({
+        "query": query,
+        "limit": limit,
+        "offset": offset,
+        "index": "downloads",
+        "facets": json.dumps(facets),
+    })
+    data = http_json(url)
+    hits = [{
+        "slug": hit.get("slug"),
+        "title": hit.get("title"),
+        "description": hit.get("description"),
+        "downloads": hit.get("downloads"),
+        "icon": hit.get("icon_url"),
+    } for hit in data.get("hits", [])]
+    return {"results": hits, "more": offset + limit < (data.get("total_hits") or 0)}
+
+
+def modrinth_icons(slugs: list[str]) -> dict:
+    out: dict[str, dict] = {}
+    for chunk_start in range(0, len(slugs), 20):
+        chunk = slugs[chunk_start:chunk_start + 20]
+        url = "https://api.modrinth.com/v2/projects?" + urllib.parse.urlencode({"ids": json.dumps(chunk)})
+        try:
+            for project in http_json(url):
+                out[project.get("slug", "")] = {"title": project.get("title", ""), "icon": project.get("icon_url") or ""}
+        except Exception:  # noqa: BLE001 - ikon opsional, jangan gagalkan daftar
+            continue
+    return out
+
+
+def mc_version() -> str:
+    version_file = mc_dir() / "version.txt"
+    if version_file.exists():
+        return version_file.read_text().strip()
+    return conf("MC_VERSION", "")
+
+
+def modrinth_best_file(slug: str, version: str | None = None) -> tuple[str, str]:
+    loaders = ["fabric"] if loader() == "fabric" else ["paper", "spigot", "bukkit", "purpur"]
+    params: dict[str, str] = {"loaders": json.dumps(loaders)}
+    if version:
+        params["game_versions"] = json.dumps([version])
+    url = f"https://api.modrinth.com/v2/project/{urllib.parse.quote(slug)}/version?" + urllib.parse.urlencode(params)
+    versions = http_json(url)
+    for item in versions:
+        for file in item.get("files", []):
+            if file.get("primary"):
+                return file["url"], file["filename"]
+    raise ValueError(f"{slug}: tidak ada build untuk {loader()} {version or ''}".strip())
+
+
+def mods_install(slug: str) -> dict:
+    url, filename = modrinth_best_file(slug, mc_version())
+    dest = mods_dir() / filename
+    size = download(url, dest, timeout=180)
+    index = mods_index_load()
+    index[filename] = slug
+    mods_index_save(index)
+    return {"output": f"dipasang {filename} ({round(size / 1_048_576, 2)} MB)", "result": {"name": filename, "mb": round(size / 1_048_576, 2)}}
+
+
+def mods_delete(name: str) -> dict:
+    target = safe_join(mods_dir(), name)
+    if not target.is_file():
+        raise ValueError("jar tidak ada")
+    target.unlink()
+    index = mods_index_load()
+    index.pop(name, None)
+    mods_index_save(index)
+    return {"output": f"dihapus {name}"}
+
+
+# ---------------------------------------------------------------- properti & resource
+
+
+def properties_payload() -> dict:
+    items = [{"key": k, "value": v} for k, v in read_props().items()]
+    return {"items": items}
+
+
+def properties_save(changes: dict[str, str]) -> dict:
+    if not isinstance(changes, dict) or not changes:
+        raise ValueError("tidak ada perubahan")
+    before = read_props()
+    clean = {str(k): str(v) for k, v in changes.items() if re.fullmatch(r"[A-Za-z0-9._-]+", str(k))}
+    write_props(clean)
+    changed = {k: v for k, v in clean.items() if before.get(k) != v}
+    restart_keys = {"server-port", "online-mode", "level-name", "level-seed", "view-distance", "simulation-distance", "enable-rcon", "rcon.port"}
+    return {"result": {"changed": changed, "restart_needed": bool(set(changed) & restart_keys)}}
+
+
+def resources_payload() -> dict:
+    text = unit_text()
+    exec_line = unit_exec(text)
+    xms, xmx = jvm_heap_mb(exec_line)
+    return {
+        "service": svc_active(),
+        "xms_mb": xms,
+        "heap_mb": xmx,
+        "mem_total_mb": None,
+        "mem_max_mb": unit_mem_mb(text),
+        "cpu_pct": unit_cpu_pct(text) or 0,
+        "cores": os.cpu_count() or 1,
+        "exec": exec_line,
+    }
+
+
+def resources_save(body: dict) -> dict:
+    xms = int(body.get("xms_mb") or 0)
+    xmx = int(body.get("xmx_mb") or 0)
+    cpu = int(body.get("cpu_pct") or 0)
+    restart = bool(body.get("restart"))
+    if xmx < 512:
+        raise ValueError("Xmx minimal 512 MB")
+    if xms < 128:
+        raise ValueError("Xms minimal 128 MB")
+    if xms > xmx:
+        raise ValueError("Xms tidak boleh lebih besar dari Xmx")
+
+    text = unit_text()
+    if not text:
+        raise ValueError(f"unit {service()}.service tidak ada")
+    exec_line = unit_exec(text)
+    new_exec = re.sub(r"-Xms\d+[MmGg]", f"-Xms{xms}M", exec_line)
+    new_exec = re.sub(r"-Xmx\d+[MmGg]", f"-Xmx{xmx}M", new_exec)
+    if "-Xms" not in new_exec:
+        new_exec = new_exec.replace("-jar", f"-Xms{xms}M -Xmx{xmx}M -jar", 1)
+    lines = [line for line in text.splitlines() if not line.startswith("ExecStart=")]
+    out: list[str] = []
+    for line in lines:
+        if line.startswith("MemoryMax=") or line.startswith("CPUQuota="):
+            continue
+        out.append(line)
+        if line.startswith("Type="):
+            continue
+    out.insert(out.index("[Service]") + 1, f"ExecStart={new_exec}")
+    out.append(f"MemoryMax={xmx + 768}M")
+    if cpu:
+        out.append(f"CPUQuota={cpu}%")
+    unit_write(service(), "\n".join(out) + "\n")
+    if restart:
+        run(["systemctl", "restart", service()], timeout=180)
+    return {"result": {"output": f"heap {xms}/{xmx} MB, RAM {xmx + 768} MB, CPU {cpu or 'tanpa batas'}%" + (" · restart" if restart else "")}}
+
+
+# ---------------------------------------------------------------- versi
+
+
+def versions_for(software: str) -> list[str]:
+    """Versi rilis per software, terbaru lebih dulu."""
+    sw = (software or "vanilla").lower()
+    if sw == "bedrock":
+        return []
+    if sw == "paper":
+        data = http_json("https://fill.papermc.io/v3/projects/paper/versions")
+        ids = [
+            v if isinstance(v, str) else ((v.get("version") or {}).get("id") or "")
+            for v in data.get("versions", [])
+        ]
+        return [v for v in dict.fromkeys(ids) if v and re.fullmatch(r"\d+(\.\d+)*", v)]
+    if sw == "purpur":
+        return list(reversed(http_json("https://api.purpurmc.org/v2/purpur").get("versions", [])))
+    return manifest_versions()
+
+
+def versions_payload() -> dict:
+    current = mc_version()
+    try:
+        versions = versions_for(loader())
+    except Exception:  # noqa: BLE001 - offline: tampilkan yang diketahui saja
+        versions = [current] if current else []
+    return {"current": current, "versions": versions}
+
+
+def manifest_versions() -> list[str]:
+    data = http_json("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json")
+    return [v["id"] for v in data.get("versions", []) if v.get("type") == "release"]
+
+
+def server_jar_url(software: str, version: str) -> tuple[str, str]:
+    if software == "fabric":
+        data = http_json("https://meta.fabricmc.net/v2/versions/loader/" + urllib.parse.quote(version))
+        loader_version = data[0]["loader"]["version"]
+        return f"https://meta.fabricmc.net/v2/versions/loader/{version}/{loader_version}/server/jar", "server.jar"
+    if software == "paper":
+        latest = http_json(f"https://fill.papermc.io/v3/projects/paper/versions/{urllib.parse.quote(version)}/builds/latest")
+        dl = latest["downloads"]["server:default"]
+        return dl["url"], dl["name"]
+    if software == "purpur":
+        return f"https://api.purpurmc.org/v2/purpur/{version}/latest/download", "server.jar"
+    manifest = http_json("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json")
+    for entry in manifest["versions"]:
+        if entry["id"] == version:
+            detail = http_json(entry["url"])
+            return detail["downloads"]["server"]["url"], "server.jar"
+    raise ValueError(f"versi vanilla {version} tidak ditemukan")
+
+
+def version_change(body: dict) -> dict:
+    target = str(body.get("mc") or "").strip()
+    if not target:
+        raise ValueError("versi tujuan kosong")
+    current = mc_version()
+    if target == current:
+        raise ValueError("server sudah di versi itu")
+    backup = backup_worlds()
+    jar_name = ensure_server(mc_dir(), "fabric" if loader() == "fabric" else loader(), target)
+    (mc_dir() / "version.txt").write_text(target)
+    text = unit_text()
+    if text:
+        exec_line = unit_exec(text)
+        new_exec = re.sub(r"-jar\s+\S+", f"-jar {jar_name}", exec_line)
+        if new_exec != exec_line:
+            unit_write(service(), text.replace(exec_line, new_exec))
+    moved: list[str] = []
+    disabled = mc_dir() / f"mods-disabled-{current or 'lama'}"
+    for jar in list(mods_dir().glob("*.jar")):
+        try:
+            _u, _f = modrinth_best_file(mods_index_load().get(jar.name, jar.stem), target)
+        except Exception:  # noqa: BLE001 - tanpa build untuk versi baru → nonaktifkan
+            disabled.mkdir(exist_ok=True)
+            shutil.move(str(jar), str(disabled / jar.name))
+            moved.append(jar.name)
+    run(["systemctl", "restart", service()], timeout=180)
+    return {"result": {"mc": target, "backup": backup.get("name"), "mods_disabled": moved, "output": f"versi {target} dipasang"}}
+
+
+# ---------------------------------------------------------------- aksi
+
+
+def action(body: dict) -> dict:
+    kind = str(body.get("action") or "").strip()
+    if kind in {"start", "stop", "restart"}:
+        code, out = run(["systemctl", kind, service()], timeout=180)
+        if code != 0:
+            raise ValueError(out.strip()[-300:] or f"systemctl {kind} gagal")
+        return {"output": out.strip() or f"{kind} dikirim"}
+    if kind == "cmd":
+        cmd = str(body.get("cmd") or "").strip()
+        if not cmd:
+            raise ValueError("perintah kosong")
+        return {"output": rcon(cmd)}
+    if kind == "player":
+        name = str(body.get("name") or "").strip()
+        sub = str(body.get("sub") or "").strip()
+        arg = str(body.get("arg") or "").strip()
+        if not name or not sub:
+            raise ValueError("nama pemain dan sub-perintah wajib")
+        return {"output": rcon(f"{sub} {name} {arg}".strip())}
+    raise ValueError(f"aksi tidak dikenal: {kind}")
+
+
+# ---------------------------------------------------------------- provision
+
+
+def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct: int, jar: str = "server.jar") -> str:
+    limits = f"MemoryMax={ram_mb}M\n" if ram_mb else ""
+    limits += f"CPUQuota={cpu_pct}%\n" if cpu_pct else ""
+    return (
+        "[Unit]\n"
+        f"Description=Minecraft {name}\n"
+        "After=network-online.target\n"
+        "Wants=network-online.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        f"WorkingDirectory={directory}\n"
+        f"ExecStart={java_bin()} -Xms{heap_mb}M -Xmx{heap_mb}M -jar {jar} nogui\n"
+        f"{limits}"
+        "Restart=always\n"
+        "RestartSec=10\n"
+        "SuccessExitStatus=0 1\n\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n"
+    )
+
+
+def ensure_server(directory: Path, software: str, version: str) -> str:
+    """Unduh/instal server. Mengembalikan nama jar yang harus dijalankan.
+
+    Fabric: `meta.fabricmc.net/.../server/jar` hanya ada untuk versi yang sudah
+    dipublikasikan; untuk versi baru endpoint itu 404. Karena itu selalu lewat
+    fabric-installer resmi, yang juga mengunduh server Minecraft-nya.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    if software == "fabric":
+        installer = http_json("https://meta.fabricmc.net/v2/versions/installer")[0]["url"]
+        jar = directory / "fabric-installer.jar"
+        download(installer, jar, timeout=300)
+        loaders = http_json("https://meta.fabricmc.net/v2/versions/loader/" + urllib.parse.quote(version))
+        loader_version = loaders[0]["loader"]["version"]
+        code, out = run(
+            [
+                java_bin(), "-jar", str(jar), "server",
+                "-dir", str(directory),
+                "-mcversion", version,
+                "-loader", loader_version,
+                "-downloadMinecraft",
+            ],
+            timeout=900,
+        )
+        if code != 0:
+            raise ValueError(f"fabric installer gagal: {out.strip()[-300:]}")
+        return "fabric-server-launch.jar"
+    url, _name = server_jar_url(software, version)
+    download(url, directory / "server.jar", timeout=900)
+    return "server.jar"
+
+
+
+def unit_agent_text(name: str, conf_path: Path) -> str:
+    return (
+        "[Unit]\n"
+        f"Description=MC agent for {name}\n"
+        "After=network-online.target\n\n"
+        "[Service]\n"
+        "Type=simple\n"
+        f"ExecStart=/usr/bin/python3 {Path(__file__).resolve()} --conf {conf_path}\n"
+        "Restart=always\n"
+        "RestartSec=5\n\n"
+        "[Install]\n"
+        "WantedBy=multi-user.target\n"
+    )
+
+
+def used_agent_ports() -> set[int]:
+    ports: set[int] = set()
+    for path in Path("/etc").glob("mc-agent*.conf"):
+        for line in path.read_text(errors="replace").splitlines():
+            if line.startswith("PORT="):
+                try:
+                    ports.add(int(line.split("=", 1)[1].strip()))
+                except ValueError:
+                    pass
+    ports.add(agent_port())
+    return ports
+
+
+def free_agent_port(start: int = 8091) -> int:
+    used = used_agent_ports()
+    port = start
+    while port in used:
+        port += 1
+    return port
+
+
+def rand_hex(bytes_: int) -> str:
+    return os.urandom(bytes_).hex()
+
+
+def provision(payload: dict) -> dict:
+    name = str(payload.get("name") or "Server").strip()
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or f"server-{int(time.time())}"
+    software = str(payload.get("software") or "fabric").lower()
+    version = str(payload.get("mc_version") or "")
+    heap_mb = int(payload.get("heap_mb") or 1024)
+    ram_mb = int(payload.get("ram_mb") or heap_mb + 768)
+    cpu_pct = int(payload.get("cpu_pct") or 0)
+    mc_port = int(payload.get("port") or 25565)
+    skipped: list[str] = []
+
+    if software == "bedrock":
+        raise ValueError("bedrock (PowerNukkitX) belum didukung agent ini")
+    if not version:
+        raise ValueError("mc_version wajib")
+
+    set_progress(3, f"menyiapkan folder {slug}")
+    directory = Path("/opt/mc-servers") / slug
+    directory.mkdir(parents=True, exist_ok=True)
+
+    set_progress(8, f"mengunduh {software} {version}")
+    jar_name = ensure_server(directory, software, version)
+    (directory / "version.txt").write_text(version)
+
+    set_progress(45, "menulis konfigurasi")
+    rcon_pass = rand_hex(12)
+    props = {
+        "motd": str(payload.get("motd") or name),
+        "server-port": str(mc_port),
+        "max-players": str(payload.get("max_players") or 20),
+        "gamemode": str(payload.get("gamemode") or "survival"),
+        "difficulty": str(payload.get("difficulty") or "easy"),
+        "view-distance": str(payload.get("view_distance") or 10),
+        "simulation-distance": str(payload.get("sim_distance") or 10),
+        "online-mode": "true" if payload.get("online_mode", True) else "false",
+        "white-list": "true" if payload.get("whitelist") else "false",
+        "enable-rcon": "true",
+        "rcon.port": "25575",
+        "rcon.password": rcon_pass,
+        "enable-command-block": "true",
+        "level-name": "world",
+        "spawn-protection": "0",
+    }
+    if payload.get("seed"):
+        props["level-seed"] = str(payload["seed"])
+    write_props_to(directory / "server.properties", props)
+    (directory / "eula.txt").write_text("eula=true\n")
+
+    set_progress(55, "memasang mod performa")
+    if payload.get("perf_template") and software == "fabric":
+        for slug_mod in PERF_MODS:
+            try:
+                file_url, filename = modrinth_best_file_for(slug_mod, "fabric", version)
+                download(file_url, directory / "mods" / filename, timeout=180)
+            except Exception as exc:  # noqa: BLE001 - mod opsional
+                skipped.append(f"{slug_mod}: {exc}")
+    elif payload.get("perf_template") and software in {"paper", "purpur"}:
+        for slug_mod in PERF_PLUGINS:
+            try:
+                file_url, filename = modrinth_best_file_for(slug_mod, "paper", version)
+                download(file_url, directory / "plugins" / filename, timeout=180)
+            except Exception as exc:  # noqa: BLE001
+                skipped.append(f"{slug_mod}: {exc}")
+
+    set_progress(75, "menulis unit systemd")
+    agent_port_new = free_agent_port()
+    token = rand_hex(16)
+    svc = f"mc-{slug}"
+    unit_write(svc, unit_mc_text(name, directory, heap_mb, ram_mb, cpu_pct, jar_name))
+
+    conf_path = Path(f"/etc/mc-agent-{slug}.conf")
+    conf_path.write_text(
+        "\n".join([
+            f"MC_DIR={directory}",
+            f"MC_NAME={name}",
+            f"MC_PORT={mc_port}",
+            f"MC_VERSION={version}",
+            f"SLUG={slug}",
+            f"SERVICE={svc}",
+            f"PORT={agent_port_new}",
+            f"TOKEN={token}",
+            "RCON_HOST=127.0.0.1",
+            "RCON_PORT=25575",
+            f"RCON_PASS={rcon_pass}",
+            f"MEM_LIMIT_MB={ram_mb}",
+            f"BACKUP_DIR=/var/backups/minecraft/{slug}",
+            f"LOADER={software}",
+            "",
+        ]),
+        encoding="utf-8",
+    )
+    conf_path.chmod(0o600)
+    agent_unit = f"mc-agent-{slug}"
+    unit_write(agent_unit, unit_agent_text(name, conf_path))
+
+    set_progress(88, "menyalakan server")
+    run(["systemctl", "enable", "--now", svc], timeout=120)
+    run(["systemctl", "enable", "--now", agent_unit], timeout=120)
+
+    set_progress(100, "selesai")
+    return {
+        "host": socket.gethostname(),
+        "name": name,
+        "agent_port": agent_port_new,
+        "token": token,
+        "software": software,
+        "mc_version": version,
+        "port": mc_port,
+        "slug": slug,
+        "skipped": skipped,
+        "output": f"{name} hidup di port {mc_port}, agent :{agent_port_new}",
+    }
+
+
+def write_props_to(path: Path, props: dict[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(f"{k}={v}" for k, v in props.items()) + "\n", encoding="utf-8")
+
+
+def modrinth_best_file_for(slug: str, software: str, version: str) -> tuple[str, str]:
+    loaders = ["fabric"] if software == "fabric" else ["paper", "spigot", "bukkit", "purpur"]
+    url = f"https://api.modrinth.com/v2/project/{urllib.parse.quote(slug)}/version?" + urllib.parse.urlencode({
+        "loaders": json.dumps(loaders),
+        "game_versions": json.dumps([version]),
+    })
+    for item in http_json(url):
+        for file in item.get("files", []):
+            if file.get("primary"):
+                return file["url"], file["filename"]
+    raise ValueError("tidak ada build")
+
+
+def purge() -> dict:
+    name = service()
+    slug = conf("SLUG", "")
+    agent_unit = f"mc-agent-{slug}" if slug else ""
+    run(["systemctl", "disable", "--now", name], timeout=120)
+    # Urutan penting: berkas dulu, unit agent dirinya sendiri terakhir — kalau unit
+    # agent dimatikan lebih dulu, proses yang sedang menangani request ini ikut mati
+    # dan sisa berkas tidak pernah terhapus.
+    for path in (unit_path(name), unit_path(agent_unit) if agent_unit else None):
+        if path is None:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    conf_file = Path(f"/etc/mc-agent-{slug}.conf") if slug else Path(conf("CONF_PATH", "/etc/mc-agent.conf"))
+    try:
+        conf_file.unlink()
+    except OSError:
+        pass
+    shutil.rmtree(mc_dir(), ignore_errors=True)
+    run(["systemctl", "daemon-reload"], timeout=60)
+    if agent_unit:
+        run(["systemctl", "disable", "--now", agent_unit], timeout=60)
+    return {"output": f"{name} dan folder {mc_dir()} dihapus"}
+
+
+# ---------------------------------------------------------------- HTTP
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "mc-agent/2.0"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt: str, *args: object) -> None:  # noqa: D102 - senyap
+        return
+
+    # -- util balasan
+    def _send(self, code: int, payload: object) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, path: Path, download: bool) -> None:
+        if not path.is_file():
+            self._send(404, {"error": "berkas tidak ada"})
+            return
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+        self.end_headers()
+        with open(path, "rb") as fh:
+            shutil.copyfileobj(fh, self.wfile, 262144)
+
+    def _auth_ok(self) -> bool:
+        token = conf("TOKEN", "")
+        if not token:
+            self._send(500, {"error": "TOKEN kosong di conf agent"})
+            return False
+        if self.headers.get("X-Agent-Token", "") != token:
+            self._send(401, {"error": "token agent tidak cocok"})
+            return False
+        return True
+
+    def _body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not length:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode())
+        except ValueError as exc:
+            raise ValueError(f"body bukan JSON: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError("body harus objek JSON")
+        return data
+
+    # -- GET
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        query = urllib.parse.parse_qs(parsed.query)
+        if path == "/health":
+            self._send(200, {"ok": True, "name": conf("MC_NAME", ""), "service": svc_active()})
+            return
+        if not self._auth_ok():
+            return
+        try:
+            if path == "/status":
+                self._send(200, sample())
+            elif path == "/metrics":
+                self._send(200, metrics())
+            elif path == "/node":
+                self._send(200, node_capacity())
+            elif path == "/files":
+                if "download" in query:
+                    self._file(safe_join(mc_dir(), query["download"][0]), True)
+                elif "read" in query:
+                    self._send(200, files_read(query["read"][0]))
+                else:
+                    self._send(200, files_list(query.get("dir", [""])[0]))
+            elif path == "/backups":
+                self._send(200, backups_list())
+            elif path == "/backups/download":
+                self._file(safe_join(backup_dir(), query.get("name", [""])[0]), True)
+            elif path == "/mods":
+                self._send(200, mods_list())
+            elif path == "/properties":
+                self._send(200, properties_payload())
+            elif path == "/resources":
+                self._send(200, resources_payload())
+            elif path == "/versions":
+                self._send(200, versions_payload())
+            elif path == "/provision/status":
+                with LOCK:
+                    self._send(200, {"progress": dict(PROGRESS)})
+            elif path == "/provision/versions":
+                software = (query.get("software", ["vanilla"])[0] or "vanilla").lower()
+                self._send(200, {"versions": versions_for(software)})
+            elif path == "/provision/perfset":
+                software = (query.get("software", ["fabric"])[0] or "fabric").lower()
+                version = query.get("mc", [""])[0]
+                slugs = PERF_MODS if software == "fabric" else PERF_PLUGINS
+                items = []
+                for slug in slugs:
+                    item = {"slug": slug, "available": False}
+                    try:
+                        _url, filename = modrinth_best_file_for(slug, software, version)
+                        item.update({"file": filename, "available": True})
+                    except Exception as exc:  # noqa: BLE001
+                        item["reason"] = str(exc)[:120]
+                    items.append(item)
+                self._send(200, {"items": items})
+            else:
+                self._send(404, {"error": f"endpoint tidak dikenal: {path}"})
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            self._send(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+    # -- POST
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+        if not self._auth_ok():
+            return
+        try:
+            body = self._body()
+            if path == "/action":
+                self._send(200, action(body))
+            elif path == "/files":
+                op = str(body.get("op") or "")
+                if op == "write":
+                    self._send(200, files_write(str(body.get("path") or ""), str(body.get("content") or "")))
+                elif op == "zip":
+                    self._send(200, files_zip(str(body.get("path") or "")))
+                elif op == "upload":
+                    self._send(200, files_upload(str(body.get("dir") or ""), str(body.get("name") or ""), str(body.get("b64") or "")))
+                else:
+                    self._send(400, {"error": f"op berkas tidak dikenal: {op}"})
+            elif path == "/backups":
+                op = str(body.get("op") or "")
+                if op == "create":
+                    self._send(200, backup_worlds())
+                elif op == "delete":
+                    name = str(body.get("name") or "")
+                    target = safe_join(backup_dir(), name)
+                    if not target.is_file():
+                        raise ValueError("arsip tidak ada")
+                    target.unlink()
+                    self._send(200, {"output": f"dihapus {name}"})
+                elif op == "zip":
+                    self._send(200, backups_zip(str(body.get("name") or "")))
+                else:
+                    self._send(400, {"error": f"op backup tidak dikenal: {op}"})
+            elif path == "/restore":
+                self._send(200, {"result": restore_backup(str(body.get("name") or ""))})
+            elif path == "/mods":
+                op = str(body.get("op") or "")
+                if op == "search":
+                    self._send(200, modrinth_search(str(body.get("q") or ""), 12, 0))
+                elif op == "popular":
+                    limit = min(int(body.get("limit") or 8), 40)
+                    offset = max(int(body.get("offset") or 0), 0)
+                    self._send(200, modrinth_search("", limit, offset))
+                elif op == "icons":
+                    slugs = [str(s) for s in (body.get("slugs") or [])][:40]
+                    self._send(200, modrinth_icons(slugs))
+                elif op == "install":
+                    self._send(200, mods_install(str(body.get("slug") or "")))
+                elif op == "delete":
+                    self._send(200, mods_delete(str(body.get("name") or "")))
+                else:
+                    self._send(400, {"error": f"op mods tidak dikenal: {op}"})
+            elif path == "/properties":
+                changes = body.get("changes") or {}
+                if not isinstance(changes, dict):
+                    raise ValueError("changes harus objek")
+                self._send(200, properties_save(changes))
+            elif path == "/resources":
+                self._send(200, resources_save(body))
+            elif path == "/version":
+                self._send(200, version_change(body))
+            elif path == "/purge":
+                # Jawab dulu, bersihkan di latar belakang: proses ini akan mematikan
+                # unit agent-nya sendiri, jadi respons tidak mungkin dikirim sesudahnya.
+                threading.Thread(target=purge, daemon=True).start()
+                self._send(200, {"output": "pembersihan dijalankan"})
+            elif path == "/provision":
+                self._send(200, {"result": provision(body)})
+            else:
+                self._send(404, {"error": f"endpoint tidak dikenal: {path}"})
+        except ValueError as exc:
+            self._send(400, {"error": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            self._send(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+
+def main() -> int:
+    global CONF
+    conf_path = DEFAULT_CONF
+    if "--conf" in sys.argv:
+        conf_path = sys.argv[sys.argv.index("--conf") + 1]
+    CONF = load_conf(conf_path)
+    CONF["CONF_PATH"] = conf_path
+    port = agent_port()
+    if "--port" in sys.argv:
+        port = int(sys.argv[sys.argv.index("--port") + 1])
+    httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    print(f"mc-agent {conf('MC_NAME', socket.gethostname())} listening on :{port} (dir {mc_dir()})", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

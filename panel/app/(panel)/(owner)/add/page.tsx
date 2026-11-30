@@ -1,0 +1,215 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Panel } from "@/components/ui/Panel";
+import { useFetch } from "@/hooks/useFetch";
+import { useToast } from "@/components/providers/ToastProvider";
+import { jdel, jpost } from "@/lib/api";
+import type { NodeView } from "@/lib/types";
+
+export default function NodesPage() {
+  const { show } = useToast();
+  const { data, loading, error, reload } = useFetch<{ hosts?: NodeView[] }>("/api/hosts");
+  const [host, setHost] = useState({ host: "", user: "root", sshPort: "22", password: "" });
+  const [ensuring, setEnsuring] = useState(false);
+  const [ensureNote, setEnsureNote] = useState<string | null>(null);
+
+  const ensure = async () => {
+    if (!host.host.trim()) return show("IP/host tujuan wajib", "err");
+    setEnsuring(true);
+    setEnsureNote(null);
+    try {
+      const res = await jpost<{ ok?: boolean; note?: string; error?: string; stage?: string }>("/api/hosts/ensure", {
+        host: host.host.trim(),
+        user: host.user.trim() || "root",
+        sshPort: Number(host.sshPort) || 22,
+        password: host.password,
+      });
+      if (!res.ok) {
+        setEnsureNote(`✗ ${res.error ?? "agent gagal diverifikasi"}`);
+        show(`gagal: ${res.error ?? "agent gagal"}`, "err");
+      } else {
+        setEnsureNote(`✓ ${res.note ?? "agent siap"}`);
+        show(res.note ?? "agent siap");
+        reload();
+      }
+    } catch (e) {
+      setEnsureNote(`✗ ${(e as Error).message}`);
+      show(`gagal: ${(e as Error).message}`, "err");
+    } finally {
+      setEnsuring(false);
+    }
+  };
+
+  const nodes = data?.hosts ?? [];
+
+  const remove = async (ip: string) => {
+    if (!window.confirm(`Hapus node ${ip} dari registry?`)) return;
+    try {
+      await jdel(`/api/hosts?host=${encodeURIComponent(ip)}`);
+      show(`node ${ip} dihapus`);
+      reload();
+    } catch (e) {
+      show(`gagal: ${(e as Error).message}`, "err");
+    }
+  };
+
+  return (
+    <>
+      <div className="ph">
+        <div>
+          <h1>Node</h1>
+          <p>Satu node = satu mesin dengan base agent. Server dibuat di dalam node.</p>
+        </div>
+        <div className="act">
+          <Link className="btn" href="/new" style={{ textDecoration: "none" }}>
+            ← Buat server
+          </Link>
+        </div>
+      </div>
+
+      <Panel title="Node terpasang">
+        <div className="pad">
+          <ul className="tasks">
+            {loading ? (
+              <li>
+                <span className="box" />
+                <span className="nm">memuat…</span>
+              </li>
+            ) : null}
+            {error ? (
+              <li>
+                <span className="box">×</span>
+                <span className="nm">{error}</span>
+              </li>
+            ) : null}
+            {nodes.length === 0 && !loading && !error ? (
+              <li>
+                <span className="box" />
+                <span className="nm">belum ada node — pasang agent di bawah</span>
+              </li>
+            ) : null}
+            {nodes.map((n) => (
+              <li key={n.host}>
+                <span className={n.agentUp ? "box ok" : "box"} aria-hidden="true">
+                  {n.agentUp ? "✓" : "×"}
+                </span>
+                <span className="nm">
+                  {n.host}
+                  <br />
+                  <span className="tm">
+                    {n.servers.length === 0
+                      ? "agent siap · belum ada server"
+                      : `${n.servers.length} server · ${n.servers
+                          .map((s) => `${s.name}:${s.port}`)
+                          .join(", ")}`}
+                  </span>
+                </span>
+                <span className="tm" style={{ textAlign: "right" }}>
+                  {n.agentUp ? "agent hidup" : "tak terjangkau"}
+                  {n.capacity ? (
+                    <>
+                      <br />
+                      <span className="mono" style={{ fontSize: 11 }}>
+                        {n.capacity.cores} core · {n.capacity.mem_mb} MB
+                        <br />
+                        terpakai {n.capacity.alloc_cpu_pct}% · {n.capacity.alloc_mem_mb} MB
+                        <br />
+                        sisa {n.capacity.free_cpu_pct}% · {n.capacity.free_mem_mb} MB
+                        <br />
+                        disk bebas {n.capacity.disk_gb_free} GB
+                      </span>
+                    </>
+                  ) : n.agentUp ? (
+                    <>
+                      <br />
+                      <span className="mono" style={{ fontSize: 11 }}>
+                        kapasitas tak terbaca — {n.capacityError ?? "agent lama"}
+                      </span>
+                    </>
+                  ) : null}
+                </span>
+                <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
+                  {n.servers.length === 0 ? "Buat server" : "Tambah server"}
+                </Link>
+                {n.agentUp ? null : (
+                  <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
+                    Hapus
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Panel>
+
+      <Panel title="Pasang agent di mesin baru">
+        <div className="pad">
+          <div className="set-grid">
+            <div className="set">
+              <label htmlFor="nd-host">IP / host tujuan</label>
+              <input
+                id="nd-host"
+                type="text"
+                value={host.host}
+                onChange={(e) => setHost({ ...host, host: e.target.value })}
+                placeholder="192.168.1.64"
+              />
+            </div>
+            <div className="set">
+              <label htmlFor="nd-user">User SSH</label>
+              <input
+                id="nd-user"
+                type="text"
+                value={host.user}
+                onChange={(e) => setHost({ ...host, user: e.target.value })}
+                placeholder="root"
+              />
+            </div>
+            <div className="set">
+              <label htmlFor="nd-port">Port SSH</label>
+              <input
+                id="nd-port"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                pattern="[0-9]*"
+                value={host.sshPort}
+                onFocus={(e) => e.currentTarget.select()}
+                onMouseUp={(e) => e.preventDefault()}
+                onChange={(e) => setHost({ ...host, sshPort: e.target.value.replace(/\D/g, "").slice(0, 5) })}
+                placeholder="22"
+              />
+            </div>
+            <div className="set">
+              <label htmlFor="nd-pass">Password SSH</label>
+              <input
+                id="nd-pass"
+                type="password"
+                value={host.password}
+                onChange={(e) => setHost({ ...host, password: e.target.value })}
+                placeholder="hanya dipakai sekali, tidak disimpan"
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          <div className="btns" style={{ marginTop: 12 }}>
+            <button type="button" onClick={() => void ensure()} disabled={ensuring}>
+              {ensuring ? "Memeriksa…" : "Pasang / verifikasi agent"}
+            </button>
+          </div>
+          {ensureNote ? (
+            <p className="hint" style={{ margin: "10px 0 0" }}>
+              {ensureNote}
+            </p>
+          ) : null}
+          <p className="hint" style={{ margin: "10px 0 0" }}>
+            Butuh <code>sshpass</code> di mesin panel. Untuk user non-root, akunnya harus punya <code>sudo</code>{" "}
+            NOPASSWD. Password tidak disimpan di mana pun.
+          </p>
+        </div>
+      </Panel>
+    </>
+  );
+}
