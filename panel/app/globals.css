@@ -791,8 +791,9 @@ textarea.editor {
 }
 .login-tabs button:hover { background: transparent; color: var(--ink); }
 .login-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-/* Baris error dengan tinggi tetap: pesan muncul tanpa menggeser tombol utama. */
+/* Slot error: tinggi tetap saat terisi = tombol tidak bergeser; :empty = tanpa jarak mati. */
 .login-err-slot { display: flex; align-items: flex-start; }
+.login-err-slot:empty { display: none; }
 /* CTA di dalam .login-note: tombol sungguhan, bukan teks mati. */
 .login-cta {
   display: inline; height: auto; padding: 0; font-size: inherit; font-weight: 600;
