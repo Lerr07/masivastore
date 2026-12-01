@@ -14,8 +14,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "MC Manager",
-  description: "Dashboard server Minecraft: status, pemain, TPS, backup, dan agent per mesin.",
+  title: "MasivaStore — Panel Server Minecraft",
+  description: "Masuk ke panel MasivaStore untuk mengelola server Minecraft: status, pemain, TPS, backup, dan agent per mesin.",
 };
 
 // Dipasang sebelum paint supaya tidak ada kedip terang→gelap. Body sudah ada saat

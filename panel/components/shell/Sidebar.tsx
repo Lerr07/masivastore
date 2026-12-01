@@ -43,7 +43,7 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
       <div className="brand">
         <div className="logo">M</div>
         <div>
-          <b>MC Manager</b>
+          <b>MasivaStore</b>
           <small>v2.0</small>
         </div>
       </div>

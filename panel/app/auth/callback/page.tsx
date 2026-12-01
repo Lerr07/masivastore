@@ -59,7 +59,7 @@ export default function AuthCallbackPage() {
         <div className="brand" style={{ padding: "0 0 14px" }}>
           <div className="logo">M</div>
           <div>
-            <b>MC Manager</b>
+            <b>MasivaStore</b>
             <small>masuk dengan Google</small>
           </div>
         </div>

@@ -2,12 +2,32 @@
 
 // Halaman masuk. Dua kolom: panel merek (logo toko) + form.
 // Akun dibuat lewat form Daftar (/api/auth/register).
+//
+// Aturan yang dipakai di file ini:
+//  - Satu validator. Form memakai noValidate, jadi SEMUA pesan error datang dari
+//    submit() dan tampil di .login-err. Pesan bawaan browser tidak pernah muncul.
+//  - Satu nama produk: MasivaStore (dipakai juga di layout, sidebar, judul tab).
+//  - Baris error punya tinggi tetap (.login-err-slot), jadi tombol utama tidak
+//    bergeser saat pesan muncul/hilang.
+//  - Lupa password tidak bisa dipulihkan sendiri (password di-hash), jadi tombolnya
+//    menampilkan jalur yang benar: hubungi admin lewat WhatsApp.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+// Nomor admin tempat reset password dilakukan manual. Kosong = tombol lupa
+// password disembunyikan (lebih baik daripada tombol yang tidak mengarah ke mana pun).
+const ADMIN_WA = process.env.NEXT_PUBLIC_ADMIN_WA ?? "";
+
+function waResetLink(): string {
+  const pesan =
+    "Halo admin, saya lupa password panel MasivaStore. " +
+    "Email/nama pengguna saya: ";
+  return `https://wa.me/${ADMIN_WA.replace(/[^\d]/g, "")}?text=${encodeURIComponent(pesan)}`;
+}
 
 function Eye({ off }: { off: boolean }) {
   return (
@@ -77,6 +97,10 @@ export default function LoginPage() {
 
     if (daftar) {
       const email = identifier.trim().toLowerCase();
+      if (!identifier.trim()) {
+        setErr("Email belum diisi — contoh: nama@domain.com");
+        return;
+      }
       if (!EMAIL_RE.test(email)) {
         setErr("Format email belum benar — contoh: nama@domain.com");
         return;
@@ -103,6 +127,15 @@ export default function LoginPage() {
         setErr((e as Error).message);
       }
       setBusy(false);
+      return;
+    }
+
+    if (!identifier.trim()) {
+      setErr("Email atau nama pengguna belum diisi.");
+      return;
+    }
+    if (!password) {
+      setErr("Password belum diisi.");
       return;
     }
 
@@ -144,7 +177,10 @@ export default function LoginPage() {
         }
       }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setErr(body.error ?? "gagal masuk");
+      setErr(
+        body.error ??
+          "Email atau password salah. Kalau lupa password, hubungi admin lewat WhatsApp.",
+      );
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -152,6 +188,7 @@ export default function LoginPage() {
   }
 
   const errorProps = err ? { "aria-invalid": true as const, "aria-describedby": "login-err" } : {};
+  const bisaReset = ADMIN_WA.replace(/\D/g, "").length >= 8;
 
   return (
     <div className="login-wrap">
@@ -162,29 +199,39 @@ export default function LoginPage() {
           <img
             className="login-logo"
             src="/brand/logo-560.webp"
-            alt="Masiva Store — server Minecraft"
+            alt="MasivaStore — server Minecraft"
             width={560}
             height={536}
           />
           <p className="login-side-note">Panel klien server Minecraft</p>
         </aside>
 
-        <form className="login-body" onSubmit={submit} aria-busy={busy}>
+        <form className="login-body" onSubmit={submit} aria-busy={busy} noValidate>
           <div className="brand">
             <div className="logo" aria-hidden="true">
               M
             </div>
             <div>
-              <b>MC Manager</b>
+              <b>MasivaStore</b>
               <small>{daftar ? "buat akun, kelola servermu" : "masuk untuk mengelola server"}</small>
             </div>
           </div>
 
-          <div className="login-tabs">
-            <button type="button" aria-pressed={!daftar} onClick={() => gantiMode("masuk")}>
+          <div className="login-tabs" role="tablist" aria-label="Masuk atau daftar">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!daftar}
+              onClick={() => gantiMode("masuk")}
+            >
               Masuk
             </button>
-            <button type="button" aria-pressed={daftar} onClick={() => gantiMode("daftar")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={daftar}
+              onClick={() => gantiMode("daftar")}
+            >
               Daftar
             </button>
           </div>
@@ -218,6 +265,7 @@ export default function LoginPage() {
               inputMode="email"
               autoCapitalize="none"
               spellCheck={false}
+              placeholder="nama@domain.com"
               autoFocus={!daftar}
               required
               {...errorProps}
@@ -256,13 +304,21 @@ export default function LoginPage() {
             <span className={caps ? "hint caps" : "hint"} role="status">
               {caps ? "Caps Lock aktif" : daftar ? "Minimal 8 karakter" : "Minimal 6 karakter"}
             </span>
+            {!daftar && bisaReset ? (
+              <a className="login-forgot" href={waResetLink()} target="_blank" rel="noreferrer">
+                Lupa password? Reset lewat admin
+              </a>
+            ) : null}
           </div>
 
-          {err ? (
-            <p className="login-err" id="login-err" role="alert">
-              {err}
-            </p>
-          ) : null}
+          {/* Tinggi tetap: pesan muncul/hilang tanpa menggeser tombol utama. */}
+          <div className="login-err-slot">
+            {err ? (
+              <p className="login-err" id="login-err" role="alert">
+                {err}
+              </p>
+            ) : null}
+          </div>
 
           <button className="p" type="submit" disabled={busy}>
             {busy ? (daftar ? "Membuat akun…" : "Memeriksa…") : daftar ? "Buat akun" : "Masuk"}
@@ -293,11 +349,20 @@ export default function LoginPage() {
             </>
           ) : null}
 
-          <p className="login-note">
-            {daftar
-              ? "Akun baru hanya melihat server miliknya sendiri. Butuh akses server teman? Minta pemiliknya menambahkan."
-              : "Daftar dulu kalau belum punya akun — akun langsung aktif."}
-          </p>
+          {daftar ? (
+            <p className="login-note">
+              Akun baru hanya melihat server miliknya sendiri. Butuh akses server teman? Minta
+              pemiliknya menambahkan.
+            </p>
+          ) : (
+            <p className="login-note">
+              Belum punya akun?{" "}
+              <button type="button" className="login-cta" onClick={() => gantiMode("daftar")}>
+                Daftar dulu
+              </button>{" "}
+              — akun langsung aktif.
+            </p>
+          )}
         </form>
       </div>
     </div>
