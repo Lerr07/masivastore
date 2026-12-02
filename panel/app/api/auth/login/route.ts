@@ -15,11 +15,10 @@ const WINDOW_MS = 15 * 60_000;
 const MAX_FAILS = 10;
 
 function ipOf(req: Request): string {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "local"
-  );
+  // XFF = "<klien-spoof-bebas>, ..., <ip-asli ditambah nginx>". Entri PERTAMA bisa
+  // ditulis klien sendiri; hanya yang TERAKHIR berasal dari proxy kita.
+  const xff = req.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  return req.headers.get("x-real-ip")?.trim() || xff || "local";
 }
 
 function throttled(ip: string): boolean {

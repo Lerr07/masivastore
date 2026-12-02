@@ -17,11 +17,10 @@ const MAX_NEW = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function ipOf(req: Request): string {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "local"
-  );
+  // XFF = "<klien-spoof-bebas>, ..., <ip-asli ditambah nginx>". Entri PERTAMA bisa
+  // ditulis klien sendiri; hanya yang TERAKHIR berasal dari proxy kita.
+  const xff = req.headers.get("x-forwarded-for")?.split(",").pop()?.trim();
+  return req.headers.get("x-real-ip")?.trim() || xff || "local";
 }
 
 export async function POST(req: Request) {
@@ -79,8 +78,10 @@ export async function POST(req: Request) {
   (await cookies()).set(COOKIE, token, cookieOptions());
   audit("auth.register", user.username, "ok", { ip });
 
+  // username adalah turunan email (local-part), jadi klien tidak akan pernah
+  // menebaknya kalau tidak dikirim balik. Email juga diterima saat login.
   return NextResponse.json(
-    { ok: true, user: { name: user.name, role: user.role } },
+    { ok: true, user: { username: user.username, name: user.name, role: user.role } },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

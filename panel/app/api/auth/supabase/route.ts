@@ -93,7 +93,9 @@ export async function POST(req: Request) {
   }
 
   const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "local";
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ||
+    "local";
   const sessionToken = createSession(
     { uid: panelUser.id, username: panelUser.username, name: panelUser.name, role: panelUser.role },
     req.headers.get("user-agent"),

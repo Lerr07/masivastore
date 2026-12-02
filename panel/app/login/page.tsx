@@ -49,6 +49,9 @@ export default function LoginPage() {
   const [caps, setCaps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Username dibuat server dari local-part email. Tanpa ditampilkan, pengguna
+  // tidak tahu harus mengetik apa di kolom "Email atau nama pengguna".
+  const [notice, setNotice] = useState<string | null>(null);
   // Tombol Google hanya muncul kalau panel punya kunci Supabase DAN provider
   // google aktif di project. Tombol mati lebih buruk daripada tidak ada tombol.
   const [google, setGoogle] = useState(false);
@@ -71,6 +74,7 @@ export default function LoginPage() {
   function gantiMode(mode: "masuk" | "daftar") {
     setDaftar(mode === "daftar");
     setErr(null);
+    setNotice(null);
     setPassword("");
     setShowPw(false);
   }
@@ -94,6 +98,7 @@ export default function LoginPage() {
     e.preventDefault();
     if (busy) return;
     setErr(null);
+    setNotice(null);
 
     if (daftar) {
       const email = identifier.trim().toLowerCase();
@@ -116,10 +121,15 @@ export default function LoginPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, name: name.trim(), password }),
         });
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          user?: { username?: string };
+        };
         if (res.ok) {
-          router.replace("/");
-          router.refresh();
+          const uname = body.user?.username ?? email.split("@")[0];
+          setDaftar(false);
+          setPassword("");
+          setNotice(`Akun dibuat. Nama pengguna: ${uname} — sekarang masuk.`);
           return;
         }
         setErr(body.error ?? "Gagal membuat akun.");
@@ -201,16 +211,15 @@ export default function LoginPage() {
             src="/brand/logo-560.webp"
             alt="MasivaStore — server Minecraft"
             width={560}
-            height={536}
+            height={560}
+            fetchPriority="high"
           />
           <p className="login-side-note">Panel klien server Minecraft</p>
         </aside>
 
         <form className="login-body" onSubmit={submit} aria-busy={busy} noValidate>
           <div className="brand">
-            <div className="logo" aria-hidden="true">
-              M
-            </div>
+            <img src="/brand/logo-192.png" alt="" width={40} height={40} style={{ width: "40px", height: "40px" }} />
             <div>
               <b>MasivaStore</b>
               <small>{daftar ? "buat akun, kelola servermu" : "masuk untuk mengelola server"}</small>
@@ -316,6 +325,10 @@ export default function LoginPage() {
             {err ? (
               <p className="login-err" id="login-err" role="alert">
                 {err}
+              </p>
+            ) : notice ? (
+              <p className="login-ok" role="status">
+                {notice}
               </p>
             ) : null}
           </div>

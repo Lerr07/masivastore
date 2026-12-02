@@ -11,7 +11,7 @@
   --mut: #5d6a7c;
   --accent: #7faa5e;
     --accent-btn: #7faa5e;
-  --accent-soft: #e9f2e5;
+    --accent-soft: #e9f2e5;
   --ok: #0f7d57;
   --ok-soft: #e6f5ee;
   --warn: #8a5f0b;
@@ -37,7 +37,7 @@ body.dark {
   --mut: #9dafc2;
   --accent: #7faa5e;
     --accent-btn: #7faa5e;
-  --accent-soft: #e9f2e5;
+    --accent-soft: #e9f2e5;
   --ok: #3ddc9b;
   --ok-soft: #102b1f;
   --warn: #dfb268;
@@ -786,6 +786,10 @@ textarea.editor {
   margin: 0; background: var(--bad-soft); color: var(--bad); font-size: 12.5px;
   padding: 9px 11px; border-radius: var(--r-sm); line-height: 1.45;
 }
+.login-ok {
+  margin: 0; background: var(--ok-soft); color: var(--ok); font-size: 12.5px;
+  padding: 9px 11px; border-radius: var(--r-sm); line-height: 1.45;
+}
 .login-note { margin: 2px 0 0; font-size: 12px; color: var(--mut); line-height: 1.5; }
 /* Pemilih mode masuk/daftar: segmented, satu aksen di yang aktif.
    20px ke field pertama menandai "pilih dulu, baru isi". */
@@ -798,7 +802,7 @@ textarea.editor {
   background: transparent; border: 0; border-radius: 6px; color: var(--mut);
 }
 .login-tabs button:hover { background: transparent; color: var(--ink); }
-.login-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.login-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
 /* Slot error: tinggi tetap saat terisi = tombol tidak bergeser; :empty = tanpa jarak mati. */
 .login-err-slot { display: flex; align-items: flex-start; }
 .login-err-slot:empty { display: none; }
