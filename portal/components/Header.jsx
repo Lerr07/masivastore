@@ -17,7 +17,13 @@ export default function Header() {
           {site.brand}
         </Link>
         <details className="nav-menu">
-          <summary aria-label="Buka menu">Menu</summary>
+          <summary aria-label="Buka menu">
+            <span className="nav-bars" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          </summary>
           <nav aria-label="Navigasi utama">
             {links.map(([href, label]) => (
               <Link key={href} href={href}>

@@ -50,8 +50,12 @@ header{position:sticky;top:0;z-index:20;background:rgba(23,23,23,.86);backdrop-f
 .nav nav a{font-size:14px;font-weight:500;color:var(--ink-2)}
 .nav nav a:hover,.nav nav a[aria-current="page"]{color:var(--ink);text-decoration:none}
 .nav-menu{display:none;margin-left:auto;position:relative}
-.nav-menu summary{font-size:13px;font-weight:600;display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border:1px solid var(--sage-line);border-radius:9px;color:var(--ink-2)}
+.nav-bars{display:block;width:16px}
+.nav-bars i{display:block;height:2px;border-radius:2px;background:currentColor}
+.nav-bars i+i{margin-top:4px}
+.nav-menu summary{font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 12px;border:1px solid var(--sage-line);border-radius:9px;color:var(--ink-2)}
 .nav-menu nav{display:none;position:absolute;left:0;right:auto;top:calc(100% + 8px);flex-direction:column;gap:2px;min-width:168px;padding:8px;margin:0;border:1px solid var(--sage-line);border-radius:12px;background:rgba(12,12,12,.96);backdrop-filter:blur(10px);z-index:20}
+.nav-menu summary::after,.nav-menu[open] summary::after{content:none}
 .nav-menu[open] nav{display:flex}
 .nav-menu nav a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;font-size:14px;color:var(--ink-2)}
 .nav-menu nav a:hover{background:var(--sage-soft);color:var(--ink)}
@@ -198,8 +202,9 @@ footer .brand img{width:56px;height:56px;object-fit:contain}
   .nav .nav-desk{display:none}
   .nav-menu{display:block;margin-left:auto}
   .nav .nav-wa{display:none}
-  .nav .nav-login{display:inline-flex;margin-left:0;min-height:44px;padding:0 14px}
-  .nav .nav-menu{margin-left:auto}
+  .nav .nav-login{display:inline-flex;order:1;margin-left:auto;min-height:44px;padding:0 14px}
+  .nav .nav-menu{order:2;margin-left:0}
+  .nav .nav-menu nav{left:auto;right:0}
   .foot-col ul{gap:0}
   .foot-col li{display:flex;align-items:center;min-height:44px}
   .foot-col li>a{display:flex;align-items:center;flex:1 0 auto;min-height:44px}
