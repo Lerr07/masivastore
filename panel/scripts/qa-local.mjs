@@ -2,6 +2,7 @@
 // node scripts/qa-local.mjs [base]
 // Tidak ada dependensi; assert-based. Semua akun uji memakai email *@qa.local.
 import http from "node:http";
+import https from "node:https";
 
 const BASE = process.argv[2] || "http://127.0.0.1:3100";
 const J = { "Content-Type": "application/json" };
@@ -82,9 +83,9 @@ function nginxLike(port, target) {
     const srv = http.createServer((req, res) => {
       const real = (req.socket.remoteAddress || "127.0.0.1").replace(/^::ffff:/, "");
       const xff = req.headers["x-forwarded-for"] ? `${req.headers["x-forwarded-for"]}, ${real}` : real;
-      const up = http.request(
-        { host: u.hostname, port: u.port, path: req.url, method: req.method,
-          headers: { ...req.headers, "x-real-ip": real, "x-forwarded-for": xff } },
+      const up = (u.protocol === "https:" ? https : http).request(
+        { host: u.hostname, port: u.port || (u.protocol === "https:" ? 443 : 80), path: req.url, method: req.method,
+          headers: { ...req.headers, "x-real-ip": real, "x-forwarded-for": xff, host: u.host } },
         (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); },
       );
       up.on("error", () => { res.writeHead(502); res.end("proxy error"); });
