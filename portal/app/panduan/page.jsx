@@ -45,30 +45,30 @@ export default function PanduanPage() {
         <ul>
           <li>Multiplayer → Add Server.</li>
           <li>Tempel alamat dari panel, mis. <code>nama.server:25565</code>.</li>
-          <li>Join. Login memakai akun Minecraft resmi — server berjalan online-mode.</li>
+          <li>Join. Login memakai akun Minecraft. Pengaturan online-mode bisa diubah di panel.</li>
         </ul>
 
         <h2>Kalau ditolak atau putus</h2>
         <ul>
           <li>
-            <b>“Incompatible client”</b> — versi Minecraft atau Fabric Loader tidak sama dengan
+            <b>“Incompatible client”</b>, versi Minecraft atau Fabric Loader tidak sama dengan
             server. Cek di panel → halaman Resource.
           </li>
           <li>
-            <b>“Outdated client/server”</b> — biasanya mod yang belum cocok, bukan alamat salah.
+            <b>“Outdated client/server”</b>, biasanya mod yang belum cocok, bukan alamat salah.
           </li>
           <li>
-            <b>Server terasa berat</b> — lihat TPS di panel. Di bawah 19 berarti server kekurangan
+            <b>Server terasa berat</b>, lihat TPS di panel. Di bawah 19 berarti server kekurangan
             CPU; naikkan jatah CPU lewat menu Resource.
           </li>
           <li>
-            <b>Tidak bisa masuk sama sekali</b> — buka panel → Console, lihat 20 baris terakhir
-            sebelum server mati, lalu kirim ke kami lewat WhatsApp.
+            <b>Tidak bisa masuk sama sekali</b>, buka panel → Console, lihat 20 baris terakhir
+            sebelum server mati, lalu kirim ke kami lewat halaman Kontak.
           </li>
         </ul>
 
         <p className="hint">
-          Masih mentok? <Link href="/cara-order/">Hubungi kami</Link> dengan potongan log terakhir —
+          Masih mentok? <Link href="/cara-order/">Hubungi kami</Link> dengan potongan log terakhir,
           kami bantu baca, bukan menebak.
         </p>
 

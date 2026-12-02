@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { plans, site, waLink } from "@/lib/config";
+import { useEffect, useState } from "react";
+import { plans, site, waLink, waReady } from "@/lib/config";
 
 /* Satu-satunya komponen interaktif: menyusun pesan WhatsApp dari isian.
    Tidak ada data yang dikirim ke server — portal ini statis. */
@@ -20,13 +20,17 @@ export default function OrderForm({ initialPlan = "" }) {
     paket: initialPlan || plans[0].id,
     loader: "paper",
     versi: "",
-    catatan: "",
+    kontak: "",
   });
   const [versiList, setVersiList] = useState([]);
   const [versiNote, setVersiNote] = useState("memuat daftar versi…");
-  const [hint, setHint] = useState("Pesan akan dibuka di WhatsApp. Periksa dulu isinya sebelum dikirim.");
-
-  const waConfigured = useMemo(() => /^62\d{8,14}$/.test(site.wa), []);
+  const [versiGagal, setVersiGagal] = useState(false);
+  const [versiNonce, setVersiNonce] = useState(0);
+  const [hint, setHint] = useState(
+    waReady
+      ? "Isi formulir, lalu pesanan dikirim lewat WhatsApp."
+      : "Isi formulir, lalu pesanan disalin untuk dikirim lewat halaman Kontak.",
+  );
 
   // Ekspor statis tidak bisa membaca query di server, jadi ?paket= dibaca di klien.
   useEffect(() => {
@@ -38,6 +42,7 @@ export default function OrderForm({ initialPlan = "" }) {
   // pengunjung memilih versi yang benar-benar ada, bukan mengetik tebakan.
   useEffect(() => {
     let alive = true;
+    setVersiGagal(false);
     setVersiNote("memuat daftar versi…");
     fetch(`/api/versions/?software=${encodeURIComponent(form.loader)}`)
       .then((r) => r.json())
@@ -45,18 +50,21 @@ export default function OrderForm({ initialPlan = "" }) {
         if (!alive) return;
         const list = j.versions || [];
         setVersiList(list);
-        setVersiNote(list.length ? "" : j.error ? `gagal memuat versi: ${j.error}` : "tidak ada versi");
+        const gagal = !list.length;
+        setVersiGagal(gagal);
+        setVersiNote(list.length ? "" : gagal ? "daftar versi belum bisa dimuat" : "tidak ada versi");
         setForm((s) => ({ ...s, versi: list.includes(s.versi) ? s.versi : list[0] || "" }));
       })
-      .catch((e) => {
+      .catch(() => {
         if (!alive) return;
         setVersiList([]);
-        setVersiNote(`gagal memuat versi: ${e.message || e}`);
+        setVersiGagal(true);
+        setVersiNote("daftar versi belum bisa dimuat");
       });
     return () => {
       alive = false;
     };
-  }, [form.loader]);
+  }, [form.loader, versiNonce]);
 
   const set = (k) => (e) => setForm((s) => ({ ...s, [k]: e.target.value }));
 
@@ -71,13 +79,20 @@ export default function OrderForm({ initialPlan = "" }) {
       `Paket: ${plan ? plan.name : form.paket}`,
       `Versi: ${form.versi} ${LOADERS.find((l) => l.id === form.loader)?.name ?? form.loader}`,
     ];
-    if (form.catatan.trim()) lines.push(`Catatan: ${form.catatan.trim()}`);
-    window.open(waLink(lines.join("\n")), "_blank", "noopener");
-    setHint(
-      waConfigured
-        ? "Pesan dibuka di WhatsApp. Kalau tidak terbuka, izinkan pop-up untuk situs ini."
-        : "Nomor WhatsApp belum diatur di portal ini — pesanan belum bisa dikirim.",
-    );
+    if (form.kontak.trim()) lines.push(`Kontak: ${form.kontak.trim()}`);
+    const href = waLink(lines.join("\n"));
+    if (!href) {
+      const text = lines.join("\n");
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => setHint("Pesanan disalin. Tempel di halaman Kontak untuk mengirimnya."),
+          () => setHint("Salin manual pesanan ini lalu kirim lewat halaman Kontak."),
+        );
+      } else setHint("Salin manual pesanan ini lalu kirim lewat halaman Kontak.");
+      return;
+    }
+    window.open(href, "_blank", "noopener");
+    setHint("Pesan dibuka di WhatsApp. Kalau tidak terbuka, izinkan pop-up untuk situs ini.");
   };
 
   return (
@@ -95,7 +110,7 @@ export default function OrderForm({ initialPlan = "" }) {
         <select id="fPaket" value={form.paket} onChange={set("paket")}>
           {plans.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} — {p.ram}
+              {p.name}, {p.ram}
             </option>
           ))}
         </select>
@@ -125,13 +140,25 @@ export default function OrderForm({ initialPlan = "" }) {
             {versiList.length} versi tersedia untuk {LOADERS.find((l) => l.id === form.loader)?.name}
           </span>
         ) : null}
+        {versiList.length === 0 && versiGagal ? (
+          <span className="hint" style={{ fontSize: 12 }}>
+            {versiNote}.{" "}
+            <button
+              type="button"
+              className="linkbtn"
+              onClick={() => setVersiNonce((n) => n + 1)}
+            >
+              Coba lagi
+            </button>
+          </span>
+        ) : null}
       </div>
       <div className="field">
-        <label htmlFor="fCatatan">Catatan (opsional)</label>
-        <textarea id="fCatatan" maxLength={400} placeholder="mis. mau pakai mod Fabric, seed tertentu, atau jam backup" value={form.catatan} onChange={set("catatan")} />
+        <label htmlFor="fKontak">Kontak untuk balasan</label>
+        <input id="fKontak" maxLength={60} placeholder="mis. farrel@masivastore.my.id" value={form.kontak} onChange={set("kontak")} />
       </div>
       <button className="btn primary" type="submit" style={{ width: "100%" }}>
-        Kirim lewat WhatsApp
+        {waReady ? "Kirim lewat WhatsApp" : "Salin pesanan"}
       </button>
       <p className="hint" aria-live="polite">{hint}</p>
     </form>

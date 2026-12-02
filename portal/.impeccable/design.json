@@ -1,0 +1,274 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T00:00:00Z",
+  "title": "Design System: MasivaStore Portal",
+  "extensions": {
+    "colorMeta": {
+      "sage": {
+        "role": "primary",
+        "displayName": "Indicator Sage",
+        "canonical": "#7FAA5E",
+        "tonalRamp": [
+          "oklch(24% 0.045 132)",
+          "oklch(34% 0.062 132)",
+          "oklch(44% 0.078 132)",
+          "oklch(54% 0.088 132)",
+          "oklch(65% 0.092 132)",
+          "oklch(76% 0.078 132)",
+          "oklch(87% 0.052 132)",
+          "oklch(95% 0.022 132)"
+        ]
+      },
+      "sage-deep": {
+        "role": "primary",
+        "displayName": "Indicator Sage Deep",
+        "canonical": "#5f8a42",
+        "tonalRamp": [
+          "oklch(22% 0.042 132)",
+          "oklch(31% 0.058 132)",
+          "oklch(41% 0.072 132)",
+          "oklch(51% 0.082 132)",
+          "oklch(62% 0.088 132)",
+          "oklch(73% 0.076 132)",
+          "oklch(85% 0.05 132)",
+          "oklch(94% 0.02 132)"
+        ]
+      },
+      "on-sage": {
+        "role": "primary",
+        "displayName": "On-Sage Ink",
+        "canonical": "#12180d",
+        "tonalRamp": [
+          "oklch(14% 0.012 132)",
+          "oklch(24% 0.014 132)",
+          "oklch(34% 0.015 132)",
+          "oklch(44% 0.015 132)",
+          "oklch(55% 0.014 132)",
+          "oklch(67% 0.012 132)",
+          "oklch(80% 0.008 132)",
+          "oklch(92% 0.004 132)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Room Black",
+        "canonical": "#171717",
+        "tonalRamp": ["#0d0d0d", "#171717", "#202020", "#2b2b2b", "#3a3a3a", "#5c5c5c", "#8a8a8a", "#e8e8e8"]
+      },
+      "bg-deep": {
+        "role": "neutral",
+        "displayName": "Deep Well",
+        "canonical": "#0f0f0f",
+        "tonalRamp": ["#080808", "#0f0f0f", "#171717", "#202020", "#2e2e2e", "#565656", "#868686", "#e4e4e4"]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card Slate",
+        "canonical": "#1b1b1b",
+        "tonalRamp": ["#0f0f0f", "#1b1b1b", "#242424", "#2e2e2e", "#3a3a3a", "#606060", "#8e8e8e", "#eaeaea"]
+      },
+      "card-2": {
+        "role": "neutral",
+        "displayName": "Card Slate Raised",
+        "canonical": "#202020",
+        "tonalRamp": ["#131313", "#202020", "#282828", "#323232", "#3e3e3e", "#646464", "#929292", "#ececec"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#242424",
+        "tonalRamp": ["#141414", "#242424", "#2e2e2e", "#3a3a3a", "#4a4a4a", "#707070", "#a0a0a0", "#f0f0f0"]
+      },
+      "line-2": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "#2e2e2e",
+        "tonalRamp": ["#181818", "#2e2e2e", "#383838", "#444444", "#545454", "#7a7a7a", "#aaaaaa", "#f2f2f2"]
+      },
+      "line-3": {
+        "role": "neutral",
+        "displayName": "Hairline Max",
+        "canonical": "#3a3a3a",
+        "tonalRamp": ["#1e1e1e", "#3a3a3a", "#444444", "#4f4f4f", "#5f5f5f", "#848484", "#b2b2b2", "#f4f4f4"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#fafafa",
+        "tonalRamp": ["#1a1a1a", "#2e2e2e", "#484848", "#666666", "#8a8a8a", "#b4b4b4", "#dcdcdc", "#fafafa"]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#c2c2c2",
+        "tonalRamp": ["#1c1c1c", "#2c2c2c", "#424242", "#5c5c5c", "#7c7c7c", "#9e9e9e", "#c2c2c2", "#e6e6e6"]
+      },
+      "mut": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#a0a0a0",
+        "tonalRamp": ["#161616", "#252525", "#383838", "#4e4e4e", "#6a6a6a", "#858585", "#a0a0a0", "#c8c8c8"]
+      },
+      "sage-soft": {
+        "role": "primary",
+        "displayName": "Sage Wash",
+        "canonical": "rgba(127,170,94,0.16)",
+        "tonalRamp": [
+          "rgba(127,170,94,0.04)",
+          "rgba(127,170,94,0.08)",
+          "rgba(127,170,94,0.12)",
+          "rgba(127,170,94,0.16)",
+          "rgba(127,170,94,0.24)",
+          "rgba(127,170,94,0.34)",
+          "rgba(127,170,94,0.48)",
+          "rgba(127,170,94,0.64)"
+        ]
+      },
+      "sage-line": {
+        "role": "primary",
+        "displayName": "Sage Hairline",
+        "canonical": "rgba(127,170,94,0.32)",
+        "tonalRamp": [
+          "rgba(127,170,94,0.10)",
+          "rgba(127,170,94,0.16)",
+          "rgba(127,170,94,0.22)",
+          "rgba(127,170,94,0.28)",
+          "rgba(127,170,94,0.32)",
+          "rgba(127,170,94,0.44)",
+          "rgba(127,170,94,0.58)",
+          "rgba(127,170,94,0.74)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "H1 hero saja; dibatasi 14ch, balance." },
+      "headline": { "displayName": "Headline", "purpose": "H2 tiap bagian; bobot regular agar tidak bersaing dengan display." },
+      "title": { "displayName": "Title", "purpose": "Nama paket 20px, judul fitur 16px, judul langkah 15px." },
+      "body": { "displayName": "Body", "purpose": "Teks dasar 16px; paragraf 50–72ch." },
+      "label": { "displayName": "Label", "purpose": "Kicker bagian, header tabel, header kolom footer, tag. Mono UPPERCASE." },
+      "code": { "displayName": "Code", "purpose": "Log konsol hero dan <code> inline." },
+      "wordmark": { "displayName": "Wordmark", "purpose": "Hanya teks brand pixel-art di header/footer." }
+    },
+    "shadows": [
+      { "name": "console-float", "value": "0 24px 60px -30px rgba(0,0,0,0.9)", "purpose": "Panel konsol hero yang mengambang di atas ilustrasi." },
+      { "name": "console-glow", "value": "0 18px 50px -28px rgba(127,170,94,0.5)", "purpose": "Pantulan sage tipis di bawah panel konsol; satu-satunya bayangan berwarna." },
+      { "name": "header-blur", "value": "backdrop-filter: blur(10px)", "purpose": "Header sticky dan dropdown nav mobile." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "0.15s ease", "purpose": "Transisi border/background pada tombol dan input." },
+      { "name": "brightness-hover", "value": "filter: brightness(1.08)", "purpose": "Hover tombol primer tanpa menggeser hue." },
+      { "name": "reduced-motion", "value": "transition:none; animation:none", "purpose": "Wajib: prefers-reduced-motion mematikan semua transisi dan smooth scroll." }
+    ],
+    "breakpoints": [
+      { "name": "hero-collapse", "value": "1100px" },
+      { "name": "tablet", "value": "900px" },
+      { "name": "phone", "value": "430px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Aksi tunggal terkuat per layar: sewa, pilih paket, kirim pesanan.",
+      "html": "<button class=\"ds-btn-primary\">Sewa sekarang</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 14px/1.14 Sora,system-ui,sans-serif;padding:10px 20px;border-radius:9999px;border:1px solid var(--sage,#7FAA5E);background:var(--sage,#7FAA5E);color:#12180d;cursor:pointer;white-space:nowrap;transition:filter .15s ease}.ds-btn-primary:hover{filter:brightness(1.08)}.ds-btn-primary:focus-visible{outline:2px solid var(--sage,#7FAA5E);outline-offset:3px}.ds-btn-primary:active{background:#5f8a42;border-color:#5f8a42}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Aksi pendamping di latar gelap, misal 'Bandingkan paket'.",
+      "html": "<button class=\"ds-btn-secondary\">Bandingkan paket</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1.14 Sora,system-ui,sans-serif;padding:10px 20px;border-radius:9999px;border:1px solid #3a3a3a;background:#0f0f0f;color:#fafafa;cursor:pointer;white-space:nowrap;transition:border-color .15s ease}.ds-btn-secondary:hover{border-color:#fafafa}.ds-btn-secondary:focus-visible{outline:2px solid #7FAA5E;outline-offset:3px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Aksi sekunder ber-aksen, misal 'Masuk panel'.",
+      "html": "<button class=\"ds-btn-ghost\">Masuk panel</button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:500 14px/1.14 Sora,system-ui,sans-serif;padding:10px 20px;border-radius:9999px;border:1px solid rgba(127,170,94,.32);background:transparent;color:#fafafa;cursor:pointer;white-space:nowrap;transition:border-color .15s ease,background .15s ease}.ds-btn-ghost:hover{background:rgba(127,170,94,.16);border-color:rgba(127,170,94,.52)}.ds-btn-ghost:focus-visible{outline:2px solid #7FAA5E;outline-offset:3px}"
+    },
+    {
+      "name": "Nav Link",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Tautan navigasi header; aktif ditandai warna penuh, bukan garis bawah.",
+      "html": "<nav class=\"ds-nav\"><a href=\"#\" class=\"ds-nav-link\" aria-current=\"page\">Paket</a><a href=\"#\" class=\"ds-nav-link\">FAQ</a><a href=\"#\" class=\"ds-nav-link\">Panduan</a><a href=\"#\" class=\"ds-nav-link\">Cara order</a></nav>",
+      "css": ".ds-nav{display:flex;gap:18px;align-items:center;padding:14px 18px;border-radius:12px;background:rgba(23,23,23,.86);border:1px solid #242424}.ds-nav-link{font:500 14px Sora,system-ui,sans-serif;color:#c2c2c2;text-decoration:none;transition:color .15s ease}.ds-nav-link:hover{color:#fafafa}.ds-nav-link[aria-current=page]{color:#fafafa}.ds-nav-link:focus-visible{outline:2px solid #7FAA5E;outline-offset:3px;border-radius:4px}"
+    },
+    {
+      "name": "Plan Card",
+      "kind": "card",
+      "refersTo": "plan-card",
+      "description": "Kartu paket harga: nama, harga, lima baris spesifikasi berikon, tombol selebar kartu.",
+      "html": "<article class=\"ds-plan\"><div class=\"ds-plan-top\"><h3>Wood (Basic)</h3><span class=\"ds-plan-tag\">paling pas</span></div><div class=\"ds-plan-price\">Rp 16.000<span>/bln</span></div><ul class=\"ds-plan-list\"><li><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3\"/></svg><span><b>CPU</b> · 100%</span></li><li><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"10\" rx=\"1.5\"/><path d=\"M7 17v2M12 17v2M17 17v2M7 10h2M11 10h2M15 10h2\"/></svg><span><b>RAM</b> · 2 GB</span></li></ul><button class=\"ds-plan-btn\">Pilih Wood (Basic)</button></article>",
+      "css": ".ds-plan{display:flex;flex-direction:column;gap:16px;padding:22px;border-radius:16px;border:1px solid rgba(127,170,94,.32);background:linear-gradient(180deg,rgba(127,170,94,.16),rgba(127,170,94,0) 42%),#1b1b1b;color:#fafafa;font-family:Sora,system-ui,sans-serif;max-width:320px;transition:border-color .15s ease}.ds-plan:hover{border-color:rgba(127,170,94,.5)}.ds-plan-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.ds-plan h3{font-size:20px;font-weight:500;margin:0;letter-spacing:-.01em}.ds-plan-tag{font:500 11px 'Source Code Pro',monospace;letter-spacing:1.1px;text-transform:uppercase;color:#7FAA5E;border:1px solid rgba(127,170,94,.32);border-radius:9999px;padding:3px 9px}.ds-plan-price{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.1}.ds-plan-price span{font-size:13px;font-weight:400;color:#a0a0a0}.ds-plan-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;font-size:14px;color:#c2c2c2;flex:1}.ds-plan-list li{display:flex;gap:9px;align-items:flex-start}.ds-plan-list b{color:#fafafa;font-weight:600}.ds-plan-list svg{flex:0 0 auto;width:15px;height:15px;margin-top:2px;stroke:#7FAA5E;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.ds-plan-btn{width:100%;font:500 14px/1.14 Sora,system-ui,sans-serif;padding:10px 20px;border-radius:9999px;border:1px solid #3a3a3a;background:#0f0f0f;color:#fafafa;cursor:pointer;transition:border-color .15s ease}.ds-plan-btn:hover{border-color:#fafafa}.ds-plan-btn:focus-visible{outline:2px solid #7FAA5E;outline-offset:3px}"
+    },
+    {
+      "name": "Input Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Field formulir order: label di atas, permukaan tenggelam, fokus hanya menggeser border ke sage.",
+      "html": "<label class=\"ds-field\"><span>Nama server</span><input type=\"text\" placeholder=\"mis. smp-bareng\"><small>Huruf kecil, tanpa spasi.</small></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:6px;font-family:Sora,system-ui,sans-serif;max-width:320px}.ds-field>span{font-size:13px;color:#c2c2c2}.ds-field input{font:400 14px Sora,system-ui,sans-serif;color:#fafafa;background:#0f0f0f;border:1px solid #3a3a3a;border-radius:8px;padding:10px 12px;outline:none;caret-color:#7FAA5E;transition:border-color .15s ease}.ds-field input::placeholder{color:#a0a0a0;opacity:1}.ds-field input:focus{border-color:#7FAA5E}.ds-field input:focus-visible{outline:2px solid #7FAA5E;outline-offset:3px}.ds-field small{font-size:12.5px;color:#a0a0a0}"
+    },
+    {
+      "name": "Chip Tag",
+      "kind": "chip",
+      "refersTo": "chip-tag",
+      "description": "Penanda status pada kartu, mono UPPERCASE dengan border wash.",
+      "html": "<span class=\"ds-chip\">paling pas</span>",
+      "css": ".ds-chip{display:inline-block;font:500 11px 'Source Code Pro',ui-monospace,monospace;letter-spacing:1.1px;text-transform:uppercase;color:#7FAA5E;border:1px solid rgba(127,170,94,.32);border-radius:9999px;padding:3px 9px;background:transparent}"
+    },
+    {
+      "name": "Console Panel",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Mockup terminal hero: bar judul tiga kotak, log mono 12.5px, border wash sage.",
+      "html": "<div class=\"ds-term\"><div class=\"ds-term-bar\"><i></i><i></i><i></i><span>mc-manager · console</span></div><pre>[04:41:07] Loading 11 mods from /mods\n[04:41:08] <span class=\"g\">fabric-api, lithium, c2me</span>\n[04:41:09] Preparing level <span class=\"d\">world</span>\n[04:41:14] <span class=\"g\">Done (4.812s)! type help</span>\n[04:41:20] Andi joined the game</pre></div>",
+      "css": ".ds-term{border:1px solid rgba(127,170,94,.32);border-radius:12px;background:#0f0f0f;overflow:hidden;max-width:470px;box-shadow:0 18px 50px -28px rgba(127,170,94,.5);font-family:'Source Code Pro',ui-monospace,monospace}.ds-term-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #242424;color:#a0a0a0;font-size:12px}.ds-term-bar i{width:8px;height:8px;border-radius:2px;background:#7FAA5E;opacity:.9;box-shadow:0 0 0 1px rgba(127,170,94,.4)}.ds-term-bar span{margin-left:6px;letter-spacing:.6px}.ds-term pre{margin:0;padding:14px 18px;font-size:12.5px;line-height:1.9;color:#e6e6e6;white-space:pre;overflow-x:auto}.ds-term .g{color:#a9d17f}.ds-term .d{color:#9a9a9a}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Server Room",
+    "overview": "Ruangan gelap, sunyi, dan rapi: dinding hampir hitam, satu deret lampu indikator hijau yang menyala tenang, dan satu layar konsol yang menampilkan log berjalan. Itulah nada portal ini — bukan neon yang berteriak, bukan pula bumi hangat yang ramah berlebihan. Latar #171717 dan lapisan kartu #1b1b1b menjaga ruang tetap redup; hijau sage bekerja seperti LED status: hadir hanya di tempat yang perlu dibaca sebagai \"aktif\".\n\nKepadatan sedang ke longgar. Setiap bagian punya ruang napas lebar (72px vertikal, kontainer 1120px) dan dipisahkan garis rambut 1px, bukan bayangan. Tipografi Sora membawa kesan geometris dan modern; monospace Source Code Pro dipakai untuk semua label huruf besar berspasi lebar, angka, dan log konsol.\n\nIdentitasnya datang dari dua hal yang jarang bertemu: wordmark pixel-art 8-bit dan tata letak SaaS yang bersih. Kontras itu disengaja — Minecraft di dalam disiplin produk.",
+    "keyCharacteristics": [
+      "Tema gelap satu arah, tanpa mode terang.",
+      "Satu aksen saja: hijau sage #7FAA5E, dipakai hemat (<10% permukaan).",
+      "Kedalaman tonal (kartu lebih terang dari latar), bukan bayangan.",
+      "Garis rambut 1px sebagai pemisah bagian, bukan kotak berbingkai tebal.",
+      "Monospace huruf besar untuk label, angka, dan konsol.",
+      "Sudut membulat lembut: 8px input, 12px kartu kecil, 16px kartu paket, pill untuk tombol dan tag."
+    ],
+    "rules": [
+      { "name": "The One Lamp Rule", "body": "Sage hanya untuk elemen yang menyatakan keadaan: aksi utama, tautan, atau status \"paling pas\". Kalau sebuah blok tidak butuh dibaca sebagai aktif, warnanya netral.", "section": "colors" },
+      { "name": "The No-White-On-Sage Rule", "body": "Teks di atas sage selalu #12180d. Putih di atas #7FAA5E hanya mencapai rasio ~2,4:1; hitam-kehijauan mencapai 6,7:1.", "section": "colors" },
+      { "name": "The Wash Only Rule", "body": "Sage tidak pernah dipakai sebagai blok latar penuh kecuali tombol primer. Selain itu selalu dalam bentuk wash transparan (0.12–0.16) atau garis rambut (0.32).", "section": "colors" },
+      { "name": "The Mono Means Machine Rule", "body": "Monospace hanya untuk hal yang dibaca sistem atau dibaca seperti output sistem: label, angka, kode, log. Paragraf penjelas tidak pernah mono.", "section": "typography" },
+      { "name": "The Two-Weight Rule", "body": "Display 600, kepala bagian 400, judul 500, body 400. Tidak ada 700+; penekanan memakai warna atau ukuran.", "section": "typography" },
+      { "name": "The Kicker After Rule", "body": "Kicker mono selalu diletakkan setelah H2, bukan sebelumnya.", "section": "typography" },
+      { "name": "The Flat-By-Default Rule", "body": "Permukaan datar saat diam. Bayangan adalah pengecualian untuk satu elemen yang benar-benar mengambang, bukan hiasan kartu.", "section": "elevation" },
+      { "name": "The Hairline Rule", "body": "Pemisahan dilakukan dengan garis 1px atau perbedaan satu langkah permukaan. Kalau butuh bayangan untuk memisahkan dua blok, berarti warnanya salah.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do pakai #12180d untuk teks di atas sage, dan pertahankan rasio ≥4,5:1 (terukur: 6,67:1 sage di latar, 6,72:1 teks di tombol).",
+      "Do batasi aksen sage ke satu peran per blok: satu CTA primer, satu angka sorotan, satu border unggulan.",
+      "Do pakai monospace UPPERCASE 13px tracking 0.8px untuk label bagian dan header kolom.",
+      "Do letakkan kicker mono setelah H2.",
+      "Do samakan radius per jenis permukaan: 8px kontrol, 12px panel, 16px kartu, pill tombol.",
+      "Do jaga kontainer 1120px dan padding bagian 72px; turunkan ke 52px hanya di ≤900px.",
+      "Do pertahankan text-wrap:balance pada heading dan pretty pada paragraf panjang."
+    ],
+    "donts": [
+      "Don't tambahkan warna aksen kedua, gradien dekoratif, atau hue selain keluarga abu-abu dan sage.",
+      "Don't pakai putih untuk teks di atas sage atau sage untuk teks body panjang.",
+      "Don't beri bayangan pada kartu diam; kedalaman datang dari langkah tonal.",
+      "Don't pakai border lebih dari 1px kecuali .note (2px kiri) dan .step (1px atas berwarna).",
+      "Don't campur keluarga font ketiga; Press Start 2P hanya untuk wordmark brand.",
+      "Don't pakai bobot >600; hierarki dibangun dari ukuran, warna, dan spasi.",
+      "Don't sembunyikan spesifikasi paket di balik disclosure; semua baris tampil."
+    ]
+  }
+}

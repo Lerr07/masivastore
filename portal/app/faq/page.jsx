@@ -4,7 +4,7 @@ import { faqs, site } from "@/lib/config";
 export const metadata = {
   title: "Pertanyaan umum sewa server Minecraft",
   description:
-    "Jawaban soal akun premium, pemasangan mod Fabric dan plugin Paper, ganti versi Minecraft, pemulihan backup, dan upgrade paket.",
+    "Jawaban soal pemasangan mod Fabric dan plugin Paper, ganti versi Minecraft, pemulihan backup, dan upgrade paket.",
   alternates: { canonical: "/faq/" },
 };
 
@@ -28,8 +28,8 @@ export default function FaqPage() {
             Pertanyaan yang sering muncul
           </h1>
           <p>
-            Kalau jawabannya belum ada di sini, tanyakan langsung — {site.brand} menjawab lewat
-            WhatsApp, bukan tiket yang menganggur berhari-hari.
+            Kalau jawabannya belum ada di sini, tanyakan langsung. {site.brand} menjawab lewat
+            jalur kontak yang tertera, bukan tiket yang menganggur berhari-hari.
           </p>
         </div>
         <FaqList openFirst={false} />

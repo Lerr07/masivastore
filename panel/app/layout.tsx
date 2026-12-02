@@ -14,8 +14,12 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_PANEL_URL || "https://panel.masivastore.my.id"),
   title: "MasivaStore — Panel Server Minecraft",
   description: "Masuk ke panel MasivaStore untuk mengelola server Minecraft: status, pemain, TPS, backup, dan agent per mesin.",
+  // Panel tidak untuk mesin pencari — cegah /login terindeks dan bocor di hasil pencarian.
+  robots: { index: false, follow: false, nocache: true },
+  alternates: { canonical: "/" },
 };
 
 // Dipasang sebelum paint supaya tidak ada kedip terang→gelap. Body sudah ada saat

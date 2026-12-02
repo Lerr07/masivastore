@@ -7,6 +7,8 @@ const pages = [
   ["/panduan/", 0.7, "monthly"],
   ["/faq/", 0.7, "monthly"],
   ["/syarat/", 0.3, "yearly"],
+  ["/privasi/", 0.3, "yearly"],
+  ["/kontak/", 0.4, "yearly"],
 ];
 
 export const dynamic = "force-static";

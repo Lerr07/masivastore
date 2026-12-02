@@ -2,7 +2,7 @@ import { site } from "@/lib/config";
 
 export const metadata = {
   title: "Syarat layanan",
-  description: "Ketentuan sewa server Minecraft: akun premium, larangan, masa aktif, data, dan pembatasan tanggung jawab.",
+  description: "Ketentuan sewa server Minecraft: akun, larangan, masa aktif, data, dan pembatasan tanggung jawab.",
   alternates: { canonical: "/syarat/" },
 };
 
@@ -21,7 +21,7 @@ export default function SyaratPage() {
 
         <h2>Akun dan akses</h2>
         <ul>
-          <li>Server hanya untuk Minecraft <b>Java Edition</b> dengan akun resmi (online-mode aktif).</li>
+          <li>Server untuk Minecraft <b>Java Edition dan Bedrock</b>. <b>Online-mode bisa diubah</b>: mendukung akun resmi maupun non-premium (crack).</li>
           <li>Kamu bertanggung jawab menjaga kredensial panel. Jangan bagikan akun pemilik.</li>
           <li>Akses teman diberikan per server dengan peran terbatas; kamu bisa mencabutnya kapan saja.</li>
         </ul>
@@ -49,7 +49,7 @@ export default function SyaratPage() {
         <h2>Kuota dan performa</h2>
         <ul>
           <li>RAM dan CPU dibatasi sesuai paket dan ditegakkan sistem; permintaan di atas kuota ditolak.</li>
-          <li>TPS bergantung pada mod, jumlah pemain, dan dunia — bukan hanya kuota. Kami membantu mendiagnosis, bukan menjanjikan angka tertentu.</li>
+          <li>TPS bergantung pada mod, jumlah pemain, dan dunia, bukan hanya kuota. Kami membantu mendiagnosis, bukan menjanjikan angka tertentu.</li>
         </ul>
 
         <h2>Pengembalian dana</h2>
@@ -66,7 +66,7 @@ export default function SyaratPage() {
         </p>
 
         <p className="hint">
-          Pertanyaan soal ketentuan ini: hubungi kami lewat WhatsApp sebelum memesan.
+          Pertanyaan soal ketentuan ini: hubungi kami lewat halaman kontak sebelum memesan.
         </p>
       </div>
     </section>

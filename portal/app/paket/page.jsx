@@ -3,7 +3,7 @@ import Plans from "@/components/Plans";
 export const metadata = {
   title: "Paket & harga server Minecraft",
   description:
-    "Paket server Minecraft: Hemat 1 GB, Standar 2 GB, Plus 4 GB. RAM, jatah CPU, disk, alokasi port, dan rekomendasi jumlah pemain.",
+    "Paket server Minecraft: Wood 2 GB, Stone 3 GB, Iron 4 GB, Gold 6 GB. RAM, jatah CPU, disk, slot pemain, dan harga per bulan.",
   alternates: { canonical: "/paket/" },
 };
 
@@ -30,15 +30,15 @@ export default function PaketPage() {
           <div className="grid-2">
             <article className="feat">
               <h3>Vanilla / survival santai, 1–3 pemain</h3>
-              <p>Paket Hemat cukup. Beban terbesar bukan RAM, tapi chunk loading saat pemain menyebar.</p>
+              <p>Paket Wood 2 GB cukup. Beban terbesar bukan RAM, tapi chunk loading saat pemain menyebar.</p>
             </article>
             <article className="feat">
-              <h3>Fabric + beberapa mod, 1–5 pemain</h3>
-              <p>Standar. Mod seperti Lithium dan FerriteCore menekan RAM, tapi render distance tetap butuh ruang.</p>
+              <h3>Paper dengan beberapa plugin, 1–5 pemain</h3>
+              <p>Stone 3 GB. Plugin ringan seperti EssentialsX dan CoreProtect menekan beban, tapi render distance tetap butuh ruang.</p>
             </article>
             <article className="feat">
               <h3>SMP komunitas, 1–10 pemain</h3>
-              <p>Plus. Plugin Paper, world border besar, dan backup lebih sering menuntut RAM dan CPU.</p>
+              <p>Iron 4 GB ke atas. Plugin Paper, world border besar, dan backup lebih sering menuntut RAM dan CPU.</p>
             </article>
           </div>
         </div>

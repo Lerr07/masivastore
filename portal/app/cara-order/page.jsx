@@ -1,4 +1,5 @@
 import OrderForm from "@/components/OrderForm";
+import Link from "next/link";
 import { site, steps, waLink } from "@/lib/config";
 
 export const metadata = {
@@ -18,7 +19,8 @@ export default function OrderPage() {
             Pesan server
           </h1>
           <p>
-            Formulir ini menyusun pesan WhatsApp secara otomatis. Tidak ada data yang dikirim ke
+            Formulir ini menyusun ringkasan pesanan (paket, jenis server, versi) yang bisa langsung
+            kamu kirim lewat WhatsApp atau tempel di halaman Kontak. Tidak ada data yang dikirim ke
             server kami selain yang terlihat di pesan itu.
           </p>
         </div>
@@ -49,10 +51,14 @@ export default function OrderPage() {
             </p>
             <p className="hint">
               Belum yakin paketnya?{" "}
-              <a href={waLink(`Halo ${site.brand}, saya mau konsultasi paket server Minecraft.`)} target="_blank" rel="noopener">
-                Tanya dulu
-              </a>{" "}
-              — kami sarankan yang paling pas, bukan yang paling mahal.
+              {waLink(`Halo ${site.brand}, saya mau konsultasi paket server Minecraft.`) ? (
+                <a href={waLink(`Halo ${site.brand}, saya mau konsultasi paket server Minecraft.`)} target="_blank" rel="noopener">
+                  Tanya dulu
+                </a>
+              ) : (
+                <Link href="/kontak/">Hubungi kami</Link>
+              )}
+              {" "}kami sarankan yang paling pas, bukan yang paling mahal.
             </p>
           </aside>
         </div>

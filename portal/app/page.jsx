@@ -14,33 +14,37 @@ export default function Home() {
       <section className="hero">
         <div className="wrap hero-in">
           <div>
-            <p className="mono">Server Minecraft Java · Fabric &amp; Paper</p>
+            <p className="mono">Server Minecraft Java</p>
             <h1>
-              Server Minecraft yang <em>kamu pegang sendiri</em>.
+              Server Minecraft yang kamu <em>pegang sendiri</em>.
             </h1>
-            <p>
-              Bukan sekadar disewakan: console, berkas, mod, backup, dan jadwal otomatis ada di
-              panelmu. Untuk pemain yang ingin main bareng teman tanpa jadi admin server penuh waktu.
+            <p className="lede wrap-p">
+              Sewakan servernya, plus console, berkas, mod, backup, dan jadwal otomatis di
+              panelmu. Untuk main bareng teman tanpa ribet.
             </p>
             <div className="cta">
-              <Link className="btn primary" href="/cara-order/">Mulai dari paket Hemat</Link>
+              <Link className="btn primary" href="/cara-order/">Mulai dari paket Wood</Link>
               <Link className="btn ghost" href="/paket/">Bandingkan paket</Link>
-              <small>Server aktif dalam hitungan menit setelah pembayaran.</small>
+              <small>Mulai Rp16.000/bln · server aktif hitungan menit setelah pembayaran.</small>
             </div>
-          </div>
 
-          <div className="hero-term" aria-hidden="true">
-            <div className="bar">
-              <i />
-              panel — console smp-kamu
+            <ul className="hero-proof">
+              <li><b>7</b> ukuran paket, 1–20 pemain</li>
+              <li><b>1</b> panel untuk console, backup, mod</li>
+              <li><b>0</b> biaya setup gratis</li>
+            </ul>
+
+            <div className="hero-term" aria-hidden="true">
+              <div className="bar"><i />console · smp-kamu</div>
+              <pre>
+                <span className="d">[04:41:07]</span> Loading 11 mods{"\n"}
+                <span className="d">[04:41:08]</span> fabric-api, lithium, c2me{"\n"}
+                <span className="d">[04:41:09]</span> Preparing level world{"\n"}
+                <span className="g">[04:41:14]</span> Done (4.812s)! type help{"\n"}
+                <span className="d">[04:41:20]</span> Andi joined the game{"\n"}
+                <span className="d">[04:41:22]</span> Budi joined the game
+              </pre>
             </div>
-            <pre>
-              <span className="d">[04:41:07]</span> Loading 11 mods: fabric-api, lithium, c2me-fabric +8{"\n"}
-              <span className="d">[04:41:09]</span> Preparing level &quot;world&quot;{"\n"}
-              <span className="g">[04:41:14]</span> Done (4.812s)! For help, type &quot;help&quot;{"\n"}
-              <span className="d">[04:41:20]</span> Andi joined the game{"\n"}
-              <span className="d">[04:41:22]</span> Budi joined the game
-            </pre>
           </div>
         </div>
       </section>
@@ -48,13 +52,8 @@ export default function Home() {
       <section id="paket">
         <div className="wrap">
           <div className="sec-head">
-            <p className="mono">Paket</p>
-            <h2>Tiga ukuran, satu panel yang sama</h2>
-            <p>
-              Kuota benar-benar ditegakkan sistem, bukan sekadar tulisan di brosur: RAM tiap server
-              dikunci di level layanan, dan jatah CPU ditulis dalam persen seperti panel game pada
-              umumnya — 100% berarti satu core penuh.
-            </p>
+            <h2>Pilih ukuran servermu</h2>
+            <p className="mono">Tujuh pilihan paket</p>
           </div>
           <Plans />
         </div>
@@ -63,8 +62,7 @@ export default function Home() {
       <section>
         <div className="wrap">
           <div className="sec-head">
-            <p className="mono">Fitur</p>
-            <h2>Yang biasanya baru ada di panel mahal</h2>
+            <h2>Semua yang kamu butuh, tanpa panel tambahan</h2>
           </div>
           <Features />
         </div>
@@ -73,8 +71,8 @@ export default function Home() {
       <section>
         <div className="wrap">
           <div className="sec-head">
+            <h2>Tiga langkah</h2>
             <p className="mono">Cara order</p>
-            <h2>Tiga langkah, tanpa akun yang ruwet</h2>
           </div>
           <div className="steps">
             {steps.map((s) => (
@@ -86,10 +84,22 @@ export default function Home() {
             ))}
           </div>
           <p className="hint">
-            <Link href="/cara-order/">Isi formulir pesanan</Link> atau{" "}
-            <a href={waLink(`Halo ${site.brand}, saya mau tanya paket server Minecraft.`)} target="_blank" rel="noopener">
-              tanya langsung lewat WhatsApp
-            </a>.
+            <Link href="/cara-order/">Isi formulir pesanan</Link>
+            {waLink("Halo, saya mau tanya paket server Minecraft.") ? (
+              <>
+                {" "}
+                atau{" "}
+                <a href={waLink("Halo, saya mau tanya paket server Minecraft.")} target="_blank" rel="noopener">
+                  tanya langsung lewat WhatsApp
+                </a>
+              </>
+            ) : (
+              <>
+                {" "}
+                atau <Link href="/kontak/">hubungi kami</Link>
+              </>
+            )}
+            .
           </p>
         </div>
       </section>
@@ -97,8 +107,8 @@ export default function Home() {
       <section>
         <div className="wrap">
           <div className="sec-head">
-            <p className="mono">FAQ</p>
             <h2>Pertanyaan yang sering muncul</h2>
+            <p className="mono">FAQ</p>
           </div>
           <FaqList limit={3} />
           <p className="hint">
@@ -110,12 +120,11 @@ export default function Home() {
       <section className="last">
         <div className="wrap">
           <div className="sec-head">
-            <p className="mono">Mulai</p>
             <h2>Siap buka server malam ini?</h2>
+            <p className="mono">Mulai</p>
             <p>
-              Pilih paket, kirim pesanan, dan main. Kalau bingung menentukan ukuran, ceritakan
-              jumlah pemain dan mod yang mau dipakai — kami sarankan yang paling pas, bukan yang
-              paling mahal.
+              Pilih paket, kirim pesanan, lalu main. Kalau bingung menentukan ukuran, ceritakan
+              jumlah pemain dan mod yang mau dipakai — kami sarankan yang paling pas.
             </p>
           </div>
           <div className="cta">

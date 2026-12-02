@@ -22,7 +22,7 @@ const cols = [
     title: "Legalitas",
     items: [
       ["Syarat & Ketentuan", "/syarat/"],
-      ["Kebijakan Privasi", "/syarat/"],
+      ["Kebijakan Privasi", "/privasi/"],
     ],
   },
   {
@@ -30,18 +30,20 @@ const cols = [
     items: [
       ["Panduan Pengguna", "/panduan/"],
       ["FAQ", "/faq/"],
+      ["Hubungi kami", "/kontak/"],
     ],
   },
 ];
 
 export default function Footer() {
+  const wa = waLink("Halo, saya mau tanya paket server Minecraft.");
   return (
     <footer>
       <div className="wrap">
         <div className="foot-grid">
           <div className="foot-brand">
             <Link className="brand" href="/">
-              <img src="/brand/logo-192.png" alt="" width={44} height={44} />
+              <img src="/brand/logo-560.png" alt="" width={44} height={44} />
               {site.brand}
             </Link>
             <p>{site.footerNote}</p>
@@ -74,13 +76,14 @@ export default function Footer() {
         </div>
 
         <p className="note">
-          © {new Date().getFullYear()} {site.brand}. Server Minecraft. Tidak berafiliasi dengan
-          Mojang Studios atau Microsoft. Minecraft adalah merek dagang Mojang Studios. Layanan hanya
-          untuk Java Edition dengan akun resmi (online-mode aktif) — sesuai EULA Minecraft.{" "}
-          <a href={waLink("Halo, saya mau tanya paket server Minecraft.")} target="_blank" rel="noopener">
-            Hubungi kami
-          </a>
-          .
+          © {new Date().getFullYear()} {site.brand} ·{" "}
+          {wa ? (
+            <a href={wa} target="_blank" rel="noopener">
+              Hubungi kami
+            </a>
+          ) : (
+            <Link href="/kontak/">Hubungi kami</Link>
+          )}
         </p>
       </div>
     </footer>

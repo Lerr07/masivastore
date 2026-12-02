@@ -17,8 +17,10 @@ export default function Features() {
           <div className="ico" aria-hidden="true">
             <svg viewBox="0 0 24 24">{icons[f.icon]}</svg>
           </div>
-          <h3>{f.title}</h3>
-          <p>{f.body}</p>
+          <div className="feat-txt">
+            <h3>{f.title}</h3>
+            <p>{f.body}</p>
+          </div>
         </article>
       ))}
     </div>
