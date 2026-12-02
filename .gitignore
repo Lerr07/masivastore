@@ -16,3 +16,4 @@ data/
 *.db-shm
 *.db-wal
 .bak/
+dev8130.log
