@@ -43,7 +43,7 @@ export default function Footer() {
         <div className="foot-grid">
           <div className="foot-brand">
             <Link className="brand" href="/">
-              <img src="/brand/logo-560.png" alt="" width={44} height={44} />
+              <img src="/brand/logo-560.png" alt="MasivaStore" width={44} height={44} />
               {site.brand}
             </Link>
             <p>{site.footerNote}</p>

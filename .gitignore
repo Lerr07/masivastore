@@ -17,3 +17,4 @@ data/
 *.db-wal
 .bak/
 dev8130.log
+lb*.log

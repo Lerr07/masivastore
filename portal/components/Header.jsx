@@ -13,7 +13,7 @@ export default function Header() {
     <header>
       <div className="wrap nav">
         <Link className="brand" href="/">
-          <img src="/brand/logo-560.png" alt="" width={44} height={44} />
+          <img src="/brand/logo-560.png" alt="MasivaStore" width={40} height={40} />
           {site.brand}
         </Link>
         <details className="nav-menu">

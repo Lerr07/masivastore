@@ -9,9 +9,9 @@
   --ink: #12171f;
   --ink-2: #39434f;
   --mut: #5d6a7c;
-  --accent: #3f56d6;
-  --accent-btn: #3f56d6;
-  --accent-soft: #eaeeff;
+  --accent: #7faa5e;
+    --accent-btn: #7faa5e;
+  --accent-soft: #e9f2e5;
   --ok: #0f7d57;
   --ok-soft: #e6f5ee;
   --warn: #8a5f0b;
@@ -35,9 +35,9 @@ body.dark {
   --ink: #e9eff8;
   --ink-2: #c8d3e0;
   --mut: #9dafc2;
-  --accent: #93a9ff;
-  --accent-btn: #3f56d6;
-  --accent-soft: #1b2440;
+  --accent: #7faa5e;
+    --accent-btn: #7faa5e;
+  --accent-soft: #e9f2e5;
   --ok: #3ddc9b;
   --ok-soft: #102b1f;
   --warn: #dfb268;
