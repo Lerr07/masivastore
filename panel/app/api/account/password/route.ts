@@ -25,8 +25,8 @@ export async function POST(req: Request) {
 
   const currentPassword = String(body.currentPassword ?? "");
   const newPassword = String(body.newPassword ?? "");
-  if (newPassword.length < 6) {
-    return NextResponse.json({ error: "password baru minimal 6 karakter" }, { status: 400 });
+  if (newPassword.length < 8) {
+    return NextResponse.json({ error: "password baru minimal 8 karakter" }, { status: 400 });
   }
 
   const row = dbUserById(me.uid);

@@ -34,7 +34,7 @@ export default function AccountPage() {
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPw.length < 6) return show("password baru minimal 6 karakter", "err");
+    if (newPw.length < 8) return show("password baru minimal 8 karakter", "err");
     if (newPw !== confirmPw) return show("konfirmasi password tidak cocok", "err");
 
     setBusyPw(true);
@@ -124,11 +124,11 @@ export default function AccountPage() {
                 />
               </label>
               <label className="login-field">
-                <span>Password baru (minimal 6 karakter)</span>
+                <span>Password baru (minimal 8 karakter)</span>
                 <input
                   type="password"
                   autoComplete="new-password"
-                  minLength={6}
+                  minLength={8}
                   value={newPw}
                   onChange={(e) => setNewPw(e.target.value)}
                   disabled={!authOn || !hasAccount || busyPw}
@@ -140,7 +140,7 @@ export default function AccountPage() {
                 <input
                   type="password"
                   autoComplete="new-password"
-                  minLength={6}
+                  minLength={8}
                   value={confirmPw}
                   onChange={(e) => setConfirmPw(e.target.value)}
                   disabled={!authOn || !hasAccount || busyPw}
