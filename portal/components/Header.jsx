@@ -24,7 +24,6 @@ export default function Header() {
                 {label}
               </Link>
             ))}
-            <a href={site.panelUrl}>Masuk panel</a>
           </nav>
         </details>
         <nav className="nav-desk" aria-label="Navigasi utama">
@@ -38,11 +37,11 @@ export default function Header() {
           Masuk panel
         </a>
         {waLink("Halo, saya mau sewa server Minecraft.") ? (
-          <a className="btn primary" href={waLink("Halo, saya mau sewa server Minecraft.")} target="_blank" rel="noopener">
+          <a className="btn primary nav-wa" href={waLink("Halo, saya mau sewa server Minecraft.")} target="_blank" rel="noopener">
             Sewa sekarang
           </a>
         ) : (
-          <Link className="btn primary" href="/cara-order/">
+          <Link className="btn primary nav-wa" href="/cara-order/">
             Sewa sekarang
           </Link>
         )}
