@@ -24,6 +24,7 @@ export default function Header() {
                 {label}
               </Link>
             ))}
+            <a href={site.panelUrl}>Masuk panel</a>
           </nav>
         </details>
         <nav className="nav-desk" aria-label="Navigasi utama">
