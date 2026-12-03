@@ -25,7 +25,7 @@ const SOFTWARE = [
 
 const NAME_CHIPS = ["Survival World", "Creative Hub", "SMP Server", "Mini Games", "Modded World"];
 const STEPS = ["Nama", "Software", "Versi", "RAM", "Pengaturan", "Mod", "Mesin"];
-const HEAP_PRESETS = [1024, 2048, 3072, 4096];
+const HEAP_PRESETS = [512, 1024, 2048, 3072, 4096];
 
 type Progress = {
   id: number;
@@ -45,7 +45,7 @@ export function NewServerWizard() {
   const [motd, setMotd] = useState("");
   const [software, setSoftware] = useState<string>("fabric");
   const [mc, setMc] = useState("");
-  const [heap, setHeap] = useState(2048);
+  const [heap, setHeap] = useState(1024);
   // 0 = tanpa batas, 100 = 1 core. Overcommit CPU boleh, RAM tidak.
   const [cpu, setCpu] = useState(100);
   const [ownerId, setOwnerId] = useState("");
