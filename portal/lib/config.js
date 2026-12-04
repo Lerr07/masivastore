@@ -195,7 +195,7 @@ export const steps = [
   {
     n: "01",
     title: "Pilih paket",
-    body: "Tentukan RAM, jatah CPU, dan slot pemain. Bingung? Mulai dari Dirt, bisa naik kapan saja.",
+    body: "Tentukan kebutuhan spesifikasi server. Bingung? Mulai dari Dirt, bisa naik kapan saja.",
   },
   {
     n: "02",

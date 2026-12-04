@@ -29,7 +29,7 @@ export default function OrderForm({ initialPlan = "" }) {
   const [hint, setHint] = useState(
     waReady
       ? "Isi formulir, lalu pesanan dikirim lewat WhatsApp."
-      : "Isi formulir, lalu pesanan disalin untuk dikirim lewat halaman Kontak.",
+      : null,
   );
 
   // Ekspor statis tidak bisa membaca query di server, jadi ?paket= dibaca di klien.
@@ -99,11 +99,11 @@ export default function OrderForm({ initialPlan = "" }) {
     <form className="form-card" onSubmit={submit} autoComplete="off">
       <div className="field">
         <label htmlFor="fNama">Nama kamu</label>
-        <input id="fNama" required maxLength={40} placeholder="mis. Farrel" value={form.nama} onChange={set("nama")} />
+        <input id="fNama" required maxLength={40} placeholder="" value={form.nama} onChange={set("nama")} />
       </div>
       <div className="field">
         <label htmlFor="fServer">Nama server</label>
-        <input id="fServer" required maxLength={32} placeholder="mis. Purbalingga SMP" value={form.server} onChange={set("server")} />
+        <input id="fServer" required maxLength={32} placeholder="nama servermu" value={form.server} onChange={set("server")} />
       </div>
       <div className="field">
         <label htmlFor="fPaket">Paket</label>
@@ -154,8 +154,8 @@ export default function OrderForm({ initialPlan = "" }) {
         ) : null}
       </div>
       <div className="field">
-        <label htmlFor="fKontak">Kontak untuk balasan</label>
-        <input id="fKontak" maxLength={60} placeholder="mis. farrel@masivastore.my.id" value={form.kontak} onChange={set("kontak")} />
+        <label htmlFor="fKontak">No WhatsApp</label>
+        <input id="fKontak" type="tel" inputMode="numeric" maxLength={16} placeholder="08xxxxxxxxx" value={form.kontak} onChange={set("kontak")} />
       </div>
       <button className="btn primary" type="submit" style={{ width: "100%" }}>
         {waReady ? "Kirim lewat WhatsApp" : "Salin pesanan"}
