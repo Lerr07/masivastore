@@ -2,6 +2,7 @@ import Link from "next/link";
 import Plans from "@/components/Plans";
 import Features from "@/components/Features";
 import FaqList from "@/components/FaqList";
+import HeroConsole from "@/components/HeroConsole";
 import { site, steps, waLink } from "@/lib/config";
 
 export const metadata = {
@@ -34,17 +35,7 @@ export default function Home() {
               <li><b>0</b> biaya setup gratis</li>
             </ul>
 
-            <div className="hero-term" aria-hidden="true">
-              <div className="bar"><i />console</div>
-              <pre>
-                <span className="d">[04:41:07]</span> Loading 11 mods{"\n"}
-                <span className="d">[04:41:08]</span> fabric-api, lithium, c2me{"\n"}
-                <span className="d">[04:41:09]</span> Preparing level world{"\n"}
-                <span className="g">[04:41:14]</span> Done (4.812s)! type help{"\n"}
-                <span className="d">[04:41:20]</span> Steve joined the game{"\n"}
-                <span className="d">[04:41:22]</span> Elly joined the game
-              </pre>
-            </div>
+            <HeroConsole />
           </div>
         </div>
       </section>
