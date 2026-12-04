@@ -50,6 +50,7 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     host: "",
     token: "",
     tags: ["installing"],
+    install_job: jobId,
   });
   const ownerId = Number(payload.owner_id ?? 0) || 0;
   if (ownerId) dbSetServerOwner(serverId, ownerId);

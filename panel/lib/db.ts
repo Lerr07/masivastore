@@ -260,8 +260,8 @@ export function dbFindServer(id: string): ServerRecord | null {
 
 export function dbInsertServer(srv: ServerRecord): void {
   getDb()
-    .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString());
+    .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at, install_job) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString(), srv.install_job ?? null);
 }
 
 /** Isi url/token/tags saat provisioning selesai; kosongkan penanda installing. */
