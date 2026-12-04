@@ -14,7 +14,7 @@ const TABS = [
   { href: "/servers", label: "Servers", icon: "servers" },
   { href: "/new", label: "Buat server", icon: "plus", cta: true },
   { href: "/mods", label: "Mods", icon: "mods" },
-  { href: "/backups", label: "Backup", icon: "backups" },
+  { href: "/account", label: "Profile", icon: "user" },
 ] as const;
 
 export function BottomBar({ role = "owner" }: { role?: "owner" | "member" }) {
