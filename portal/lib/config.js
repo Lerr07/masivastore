@@ -154,7 +154,7 @@ export const features = [
   {
     icon: "quota",
     title: "Resource",
-    body: "RAM dan CPU tiap server diatur terpisah di panel, jadi satu server yang sibuk tidak mengganggu server lain di mesin yang sama. Pemakaian bisa dipantau langsung dari grafik di panel.",
+    body: "RAM dan CPU tiap server diatur terpisah. Pemakaian bisa dipantau langsung lewat grafik di panel.",
   },
   {
     icon: "cron",
