@@ -15,11 +15,11 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
-import { PROP_ENUM, PROP_ORDER, groupOf, labelOf } from "@/lib/serverProperties";
+import { PROP_ENUM, PROP_LOCKED, PROP_ORDER, groupOf, labelOf } from "@/lib/serverProperties";
 import type { ServerRow } from "@/lib/types";
 
 type Prop = { key: string; value: string };
-type Payload = { items?: Prop[] };
+type Payload = { items?: Prop[]; format?: string };
 
 type SaveResult = { changed?: Record<string, string>; restart_needed?: boolean };
 
@@ -27,6 +27,9 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
   const url = `/api/server/${encodeURIComponent(row.id)}/properties`;
   const { data, error, loading, reload } = useFetch<Payload>(url);
   const { show } = useToast();
+
+  // Agent mengirim `format`: bedrock memakai pnx.yml, Java memakai server.properties.
+  const fileName = data?.format === "pnx.yml" ? "pnx.yml" : "server.properties";
 
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -87,7 +90,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
   return (
     <Panel
       title="Pengaturan dunia"
-      sub="server.properties"
+      sub={fileName}
       right={
         <>
           {dirty ? <span className="chip p">{dirtyKeys.length} perubahan belum disimpan</span> : null}
@@ -101,7 +104,12 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
       }
     >
       <div className="pad">
-        {error ? <ErrorBanner message={`server.properties tidak terbaca: ${error}`} onRetry={reload} /> : null}
+        {error ? (
+          <ErrorBanner
+            message={`${fileName} tidak terbaca: ${error}`}
+            onRetry={reload}
+          />
+        ) : null}
 
         {loading && !data ? (
           <div className="skel" style={{ height: 120 }} />
@@ -115,6 +123,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
                 <div className="set-grid">
                   {group.items.map((item) => {
                     const options = PROP_ENUM[item.key];
+                    const locked = PROP_LOCKED[item.key];
                     const changed = values[item.key] !== base[item.key];
                     return (
                       <div className={changed ? "set dirty" : "set"} key={item.key}>
@@ -125,11 +134,18 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
                               {item.key}
                             </span>
                           ) : null}
+                          {locked ? (
+                            <span className="chip" style={{ marginLeft: 6 }} title={locked}>
+                              terkunci
+                            </span>
+                          ) : null}
                         </label>
                         {options ? (
                           <select
                             id={`prop-${item.key}`}
                             value={values[item.key] ?? ""}
+                            disabled={Boolean(locked)}
+                            title={locked}
                             onChange={(e) => setValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
                           >
                             {options.map((opt) => (
@@ -143,6 +159,8 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
                             id={`prop-${item.key}`}
                             type="text"
                             value={values[item.key] ?? ""}
+                            disabled={Boolean(locked)}
+                            title={locked}
                             onChange={(e) => setValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
                           />
                         )}
@@ -156,7 +174,9 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
         )}
 
         <p className="hint" style={{ margin: "12px 0 0" }}>
-          Perubahan pada port, online-mode, dan RCON baru berlaku setelah restart.
+          Perubahan pada online-mode, nama/seed world, dan view distance baru berlaku setelah restart.
+          Kolom bertanda <b>terkunci</b> (port, RCON) sengaja tidak bisa diubah: nilai itu dipakai panel
+          untuk menghubungi server, jadi mengubahnya dari sini akan memutus kendali panel.
         </p>
       </div>
     </Panel>

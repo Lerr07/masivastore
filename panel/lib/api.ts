@@ -2,11 +2,22 @@
 // supaya pemanggil tidak perlu memeriksa r.ok sendiri.
 
 async function parse(res: Response): Promise<unknown> {
-  const json = await res.json().catch(() => ({ error: "respons bukan JSON" }));
+  const text = await res.text();
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
   if (!res.ok) {
-    const msg = (json as { error?: string })?.error ?? `HTTP ${res.status}`;
+    /* Route yang melempar di server balas HTML error Next.js, bukan JSON. Membedakan
+       di sini saja supaya pemanggil tidak perlu tahu; pesannya harus menyebut HTTP. */
+    const msg =
+      (json as { error?: string } | null)?.error ??
+      (text.trim() ? `HTTP ${res.status} (respons bukan JSON)` : `HTTP ${res.status}`);
     throw new Error(msg);
   }
+  if (json === null) throw new Error("respons tidak berbentuk JSON");
   return json;
 }
 

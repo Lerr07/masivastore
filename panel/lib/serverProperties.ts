@@ -56,6 +56,20 @@ export const PROP_GROUP: Record<string, string> = {
   "use-native-transport": "Kinerja",
   "prevent-proxy-connections": "Kinerja",
   "chat-spam-threshold-seconds": "Kinerja",
+
+  // PowerNukkitX (bedrock) — kunci dari pnx.yml
+  "settings.port": "Umum",
+  "settings.motd": "Umum",
+  "settings.sub-motd": "Umum",
+  "settings.maxPlayers": "Umum",
+  "settings.defaultLevelName": "Umum",
+  "settings.allowList": "Akses",
+  "settings.xboxAuth": "Akses",
+  "gameplay-settings.gamemode": "Permainan",
+  "gameplay-settings.difficulty": "Permainan",
+  "gameplay-settings.viewDistance": "Jaringan",
+  "gameplay-settings.spawnProtection": "Permainan",
+  "gameplay-settings.pvp": "Permainan",
 };
 
 export const PROP_ORDER = ["Umum", "Permainan", "Akses", "Jaringan", "Kinerja", "Lanjutan"] as const;
@@ -91,6 +105,18 @@ export const PROP_LABEL: Record<string, string> = {
   "op-permission-level": "Level OP",
   "network-compression-threshold": "Kompresi jaringan",
   "entity-broadcast-range-percentage": "Jarak entitas (%)",
+  "settings.port": "Port UDP",
+  "settings.motd": "MOTD",
+  "settings.sub-motd": "Sub-MOTD",
+  "settings.maxPlayers": "Maks pemain",
+  "settings.defaultLevelName": "Nama dunia",
+  "settings.allowList": "Allowlist",
+  "settings.xboxAuth": "Xbox auth (online mode)",
+  "gameplay-settings.gamemode": "Gamemode",
+  "gameplay-settings.difficulty": "Difficulty",
+  "gameplay-settings.viewDistance": "View distance",
+  "gameplay-settings.spawnProtection": "Spawn protection",
+  "gameplay-settings.pvp": "PvP",
 };
 
 /** Kunci yang nilainya terbatas: boolean dan enum. Sisanya input teks bebas. */
@@ -113,10 +139,28 @@ export const PROP_ENUM: Record<string, string[]> = {
   "force-gamemode": ["true", "false"],
   "enable-status": ["true", "false"],
   "hide-online-players": ["true", "false"],
+  "settings.allowList": ["true", "false"],
+  "settings.xboxAuth": ["true", "false"],
+  "gameplay-settings.gamemode": ["0", "1", "2", "6"],
+  "gameplay-settings.difficulty": ["0", "1", "2", "3"],
+  "gameplay-settings.pvp": ["true", "false"],
 };
 
-/** Pengaturan yang baru berlaku setelah restart — dipakai untuk menawarkan restart. */
-export const NEEDS_RESTART = new Set(["server-port", "online-mode", "enable-rcon", "rcon.port", "rcon.password", "enable-query", "query.port"]);
+/**
+ * Kunci yang tak boleh diubah dari panel. Mengubahnya memutus jalur panel <-> agent
+ * (port dialokasikan node, RCON dipakai panel untuk konsol & daftar pemain),
+ * jadi server jadi tak terkendali. Agent menolak juga di sisi server — ini hanya
+ * supaya form tidak menawarkan hal yang pasti gagal.
+ */
+export const PROP_LOCKED: Record<string, string> = {
+  "server-port": "Port dialokasikan node",
+  "server-ip": "Harus kosong agar server dengar semua antarmuka",
+  "enable-rcon": "Dipakai panel untuk konsol & daftar pemain",
+  "rcon.port": "Dipakai panel untuk konsol & daftar pemain",
+  "rcon.password": "Dipakai panel untuk konsol & daftar pemain",
+  "query.port": "Bisa bentrok dengan server lain di node",
+  "settings.port": "Port dialokasikan node",
+};
 
 export function groupOf(key: string): string {
   return PROP_GROUP[key] ?? "Lanjutan";

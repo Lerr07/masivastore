@@ -15,8 +15,19 @@ export function validHostIp(ip: string): boolean {
 }
 
 export async function agentSourceBase64(): Promise<string> {
-  const buf = await readFile(/*turbopackIgnore: true*/ AGENT_SOURCE);
-  return buf.toString("base64");
+  try {
+    const buf = await readFile(/*turbopackIgnore: true*/ AGENT_SOURCE);
+    return buf.toString("base64");
+  } catch (e) {
+    /* Tanpa guard ini ENOENT jadi 500 HTML dan UI menampilkan "respons bukan JSON",
+       yang menutupi sebab sebenarnya: env MC_AGENT_SOURCE salah/tidak diset. */
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new Error(
+      code === "ENOENT"
+        ? `sumber agent.py tidak ditemukan di ${AGENT_SOURCE} — set MC_AGENT_SOURCE ke agent/agent.py`
+        : `gagal membaca ${AGENT_SOURCE}: ${(e as Error).message}`,
+    );
+  }
 }
 
 const INSTALL_SH = `set -eu

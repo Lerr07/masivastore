@@ -18,3 +18,7 @@ data/
 .bak/
 dev8130.log
 lb*.log
+
+# Python bytecode
+__pycache__/
+*.pyc

@@ -18,9 +18,51 @@ type ProbeResult = {
   code?: number;
   error?: string;
   status?: unknown;
+  via?: "lan" | "ssh";
 };
 
-async function probe(ip: string, token: string, port = 8090): Promise<ProbeResult> {
+/* Agent mengikat 0.0.0.0:8090, tapi VPS ini di balik NAT bersama: hanya port
+   yang diteruskan yang bisa dijangkau panel. Kalau ip:8090 gagal, coba lagi
+   lewat loopback host itu — hasilnya sama, yang beda cuma jalur jaringan. */
+const PROBE_HOSTS = (ip: string) => [ip, "127.0.0.1"];
+
+async function probe(
+  ip: string,
+  token: string,
+  port = 8090,
+  opts: { viaSsh?: boolean } = {},
+): Promise<ProbeResult> {
+  /* viaSsh: probe dijalankan DI DALAM host lewat ssh (curl ke 127.0.0.1), bukan dari
+     panel. Perlu kalau 8090 tidak diteruskan NAT — lihat probeViaSsh(). */
+  if (opts.viaSsh) return probeViaSsh(ip, token, port);
+  let last: ProbeResult = { url: "", up: false, token_ok: false, error: "belum dicoba" };
+  for (const host of PROBE_HOSTS(ip)) {
+    last = await probeHost(host, token, port);
+    if (last.up) return { ...last, via: host === ip ? "lan" : "ssh" };
+  }
+  return last;
+}
+
+/* curl dari dalam host: -s -o /dev/null -w %{http_code}. 200 = token oke. */
+async function probeViaSsh(ip: string, token: string, port: number): Promise<ProbeResult> {
+  const url = `http://127.0.0.1:${port}`;
+  /* user selalu root: skrip ini hanya butuh membaca status agent, dan root pasti bisa.
+     Memakai user dari form berisiko gagal (sudo NOPASSWD belum tentu ada) dan
+     kegagalannya terbaca seolah token yang salah. */
+  const r = await sshRun(ip, "root", "", `curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'X-Agent-Token: ${token}' ${url}/status`);
+  const code = Number(r.out.trim().split("\n").pop());
+  if (r.code !== 0 && !code) return { url, up: false, token_ok: false, error: r.out.trim().slice(-200) };
+  return {
+    url,
+    up: code > 0,
+    token_ok: code === 200,
+    code: code || undefined,
+    via: "ssh",
+    error: code === 200 ? undefined : code === 401 ? "token agent tidak cocok" : `HTTP ${code}`,
+  };
+}
+
+async function probeHost(ip: string, token: string, port: number): Promise<ProbeResult> {
   const url = `http://${ip}:${port}`;
   try {
     const res = await fetch(`${url}/status`, {
@@ -41,6 +83,17 @@ async function probe(ip: string, token: string, port = 8090): Promise<ProbeResul
   } catch (e) {
     return { url, up: false, token_ok: false, error: `${(e as Error).name}: ${(e as Error).message}` };
   }
+}
+
+/* installScript()/updateScript() membaca agent.py dari disk; kalau env MC_AGENT_SOURCE
+   salah, promise-nya reject di luar try mana pun dan Next balas HTML — UI lalu bilang
+   "respons bukan JSON". Diganti 500 JSON yang menyebut sebabnya. */
+function fail(e: unknown): NextResponse {
+  const msg = e instanceof Error ? e.message : String(e);
+  return NextResponse.json(
+    { ok: false, up: false, stage: "source", error: msg },
+    { status: 500 },
+  );
 }
 
 export async function POST(req: Request) {
@@ -71,8 +124,16 @@ export async function POST(req: Request) {
   const password = String(body.password ?? "");
   const saved = dbFindHost(ip);
 
-  let probeResult = await probe(ip, saved?.token ?? "");
   let token = saved?.token ?? "";
+  /* Urutan: (1) ip:8090 langsung, (2) loopback host itu — 8090 lazimnya tak
+     diteruskan NAT, jadi tanpa (2) agent yang hidup terlihat "belum menjawab". */
+  let probeResult = await probe(ip, token);
+  if (!probeResult.up && token === "") {
+    const viaConf = await sshRun(ip, user, password, "cat /etc/mc-agent.conf", { port: sshPort });
+    const t = confToken(viaConf.out);
+    if (t) probeResult = await probe(ip, t, 8090, { viaSsh: true });
+    token = t || token;
+  }
   let note = "";
   let status: unknown = probeResult.status;
 
@@ -80,7 +141,12 @@ export async function POST(req: Request) {
     note = `agent sudah terpasang di ${ip} dan token-nya cocok`;
     if (password) {
       try {
-        const res = await sshRun(ip, user, password, await updateScript(), { port: sshPort });
+        let res: Awaited<ReturnType<typeof sshRun>>;
+        try {
+          res = await sshRun(ip, user, password, await updateScript(), { port: sshPort });
+        } catch (e) {
+          return fail(e);
+        }
         note =
           res.code === 0
             ? `agent di ${ip} diperbarui ke versi dashboard ini`
@@ -90,63 +156,81 @@ export async function POST(req: Request) {
       }
     }
   } else if (probeResult.up) {
-    // Agent ada tapi token tidak dikenal: hanya bisa dibaca lewat SSH.
-    if (!password) {
+    // Agent ada tapi token tidak diketahui: hanya bisa dibaca lewat SSH (kunci dulu).
+    const res = await sshRun(ip, user, password, "cat /etc/mc-agent.conf", { port: sshPort });
+    if (res.code !== 0) {
+      audit("host.ensure", ip, "failed", { stage: "ssh" });
+      const hint =
+        res.code === 255 && !password
+          ? ` — SSH lewat kunci gagal; isi password SSH untuk membaca token via password`
+          : "";
+      return NextResponse.json(
+        { ok: false, up: true, stage: "ssh", error: res.out.trim().slice(-300) + hint },
+        { status: 200 },
+      );
+    }
+    token = confToken(res.out);
+    /* Dua jalur: dari panel (8090 sudah diteruskan) lalu dari dalam host. Yang
+       kedua yang menentukan — "tidak diterima agent" sebelumnya muncul hanya
+       karena jalur pertama satu-satunya yang dicoba. */
+    probeResult = await probe(ip, token);
+    if (!probeResult.token_ok) probeResult = await probe(ip, token, 8090, { viaSsh: true });
+    if (!probeResult.token_ok) {
       return NextResponse.json(
         {
           ok: false,
           up: true,
           stage: "token",
-          error: `agent sudah ada di ${ip}:8090 tapi token-nya tidak diketahui — isi password SSH agar dashboard bisa membacanya`,
+          error: `token di /etc/mc-agent.conf tidak diterima agent (${probeResult.error ?? "tanpa sebab"})`,
         },
-        { status: 200 },
-      );
-    }
-    const res = await sshRun(ip, user, password, "cat /etc/mc-agent.conf", { port: sshPort });
-    if (res.code !== 0) {
-      audit("host.ensure", ip, "failed", { stage: "ssh" });
-      return NextResponse.json({ ok: false, up: true, stage: "ssh", error: res.out.trim().slice(-300) }, { status: 200 });
-    }
-    token = confToken(res.out);
-    probeResult = await probe(ip, token);
-    if (!probeResult.token_ok) {
-      return NextResponse.json(
-        { ok: false, up: true, stage: "token", error: "token di /etc/mc-agent.conf tidak diterima agent" },
         { status: 200 },
       );
     }
     note = `agent sudah terpasang di ${ip} (token dibaca via SSH)`;
     status = probeResult.status;
   } else {
-    // Belum ada agent sama sekali: pasang.
-    if (!password) {
+    // Belum ada agent sama sekali: pasang. Password kosong bukan berarti tak bisa SSH —
+    // sshRun() memakai BatchMode=yes alias kunci; minta password hanya kalau kunci gagal.
+    let res: Awaited<ReturnType<typeof sshRun>>;
+    try {
+      res = await sshRun(ip, user, password, await installScript(), { port: sshPort });
+    } catch (e) {
+      audit("host.ensure", ip, "failed", { stage: "source" });
+      return fail(e);
+    }
+    if (res.code !== 0) {
+      audit("host.ensure", ip, "failed", { stage: "install" });
+      /* code 255 = ssh sendiri yang gagal (kunci ditolak/tak ada), bukan skripnya.
+         Itu satu-satunya kondisi di mana password membantu. */
+      const hint =
+        res.code === 255 && !password
+          ? ` — SSH lewat kunci gagal; isi password SSH untuk mencoba jalur password`
+          : "";
+      return NextResponse.json(
+        { ok: false, up: false, stage: "install", error: res.out.trim().slice(-400) + hint },
+        { status: 200 },
+      );
+    }
+    token = confToken(res.out);
+    // 8090 sering tak diteruskan NAT; probe dari panel gagal walau agent hidup.
+    probeResult = await probe(ip, token, 8090, { viaSsh: true });
+    if (!probeResult.token_ok) {
       return NextResponse.json(
         {
           ok: false,
           up: false,
-          stage: "ssh",
-          error: `belum ada agent di ${ip}:8090 — isi password SSH agar dashboard bisa memasang agent di mesin itu`,
+          stage: "verify",
+          error: `agent dipasang tapi belum menjawab: ${probeResult.error ?? ""} (dicek dari dalam host)`,
         },
         { status: 200 },
       );
     }
-    const res = await sshRun(ip, user, password, await installScript(), { port: sshPort });
-    if (res.code !== 0) {
-      audit("host.ensure", ip, "failed", { stage: "install" });
-      return NextResponse.json({ ok: false, up: false, stage: "install", error: res.out.trim().slice(-400) }, { status: 200 });
-    }
-    token = confToken(res.out);
-    probeResult = await probe(ip, token);
-    if (!probeResult.token_ok) {
-      return NextResponse.json(
-        { ok: false, up: false, stage: "verify", error: `agent dipasang tapi belum menjawab: ${probeResult.error ?? ""}` },
-        { status: 200 },
-      );
-    }
-    note = `agent dipasang & diverifikasi di ${ip}:8090`;
+    note = `agent dipasang & diverifikasi di ${ip}:8090 (via SSH)`;
     status = probeResult.status;
   }
 
+  /* url tetap ip:8090 (dipakai callAgent). Kalau jalur itu tertutup NAT, pemanggilan
+     berikutnya akan gagal — ditandai lewat note, bukan url palsu. */
   dbUpsertHost({ host: ip, url: `http://${ip}:8090`, token });
   audit("host.ensure", ip, "ok", { note });
 

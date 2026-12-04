@@ -15,7 +15,7 @@ export class AgentError extends Error {
   }
 }
 
-type Target = Pick<ServerRecord, "url" | "token">;
+type Target = Pick<ServerRecord, "url" | "token"> & { host?: string };
 
 type RawRes = { status: number; text: string };
 
@@ -47,13 +47,31 @@ function rawRequest(
   });
 }
 
+/**
+ * Panel hanya punya satu port yang diteruskan NAT ke node (8090). Agent
+ * per-server (8091+) hidup di host yang sama, jadi dipanggil lewat relai
+ * node: /s/<port>/<path>. Tanpa ini url :8091 mustahil dihubungi dari panel
+ * (NAT hairpin mati) dan port itu bisa tersambung ke penyewa lain.
+ */
+function relayPath(url: string): string | null {
+  const u = new URL(url);
+  const port = Number(u.port || "80");
+  if (port <= 8090) return null;
+  return `/s/${port}${u.pathname}${u.search}`;
+}
+
 export async function callAgent<T>(
   srv: Target,
   apiPath: string,
   opts: { body?: unknown; timeoutMs?: number; method?: string } = {},
 ): Promise<T> {
   const { body, timeoutMs = 15_000, method } = opts;
-  const url = srv.url.replace(/\/+$/, "") + apiPath;
+  const relay = relayPath(srv.url);
+  // Node yang sudah meneruskan (port <= 8090) atau target yang memang bukan
+  // agent per-server: apa adanya.
+  const url = relay
+    ? `http://${new URL(srv.url).hostname}:8090${relay}${apiPath}`
+    : srv.url.replace(/\/+$/, "") + apiPath;
 
   const headers: Record<string, string> = {
     "X-Agent-Token": srv.token,
@@ -66,13 +84,29 @@ export async function callAgent<T>(
     headers["Content-Length"] = String(Buffer.byteLength(payload));
   }
 
+  const send = (target: string) =>
+    rawRequest(target, { method: method ?? (body === undefined ? "GET" : "POST"), headers, body: payload, timeoutMs });
+
   let res: RawRes;
   try {
-    res = await rawRequest(url, { method: method ?? (body === undefined ? "GET" : "POST"), headers, body: payload, timeoutMs });
+    res = await send(url);
   } catch (e) {
-    const err = e as Error;
-    const kind = err.message.startsWith("timeout ") ? err.message : `${err.name}: ${err.message}`;
-    throw new AgentError(kind, 504);
+    // ponytail: agent per-server dengar di 0.0.0.0:8091 tapi hanya port panel
+    // yang diteruskan NAT, jadi IP publik tak bisa dihubungi dari mesin itu
+    // sendiri. Coba loopback; kalau panel di mesin lain, ini gagal cepat.
+    // ponytail: hanya percobaan kedua. Kalau host-nya nama (mis. laporan
+    // socket.gethostname() dari agent) port 8090 tertutup NAT, 127.0.0.1 panel
+    // bukan mesin itu — jangan buang 15 detik untuk itu.
+    const loop = new URL(url);
+    loop.hostname = srv.host && /^[0-9.]+$/.test(srv.host) ? srv.host : "127.0.0.1";
+    try {
+      if (loop.href === url) throw e;
+      res = await send(loop.href);
+    } catch {
+      const err = e as Error;
+      const kind = err.message.startsWith("timeout ") ? err.message : `${err.name}: ${err.message}`;
+      throw new AgentError(`${kind} (${new URL(url).host})`, 504);
+    }
   }
 
   if (res.status < 200 || res.status >= 300) {
@@ -95,7 +129,10 @@ export async function streamFromAgent(
   apiPath: string,
   timeoutMs = 600_000,
 ): Promise<Response> {
-  const url = srv.url.replace(/\/+$/, "") + apiPath;
+  const relay = relayPath(srv.url);
+  const url = relay
+    ? `http://${new URL(srv.url).hostname}:8090${relay}${apiPath}`
+    : srv.url.replace(/\/+$/, "") + apiPath;
   try {
     return await fetch(url, {
       headers: { "X-Agent-Token": srv.token, "User-Agent": "mc-dash/2.0" },

@@ -67,7 +67,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "url tidak valid" }, { status: 400 });
   }
 
-  const host = String(body.host ?? "").trim() || parsed.hostname;
+  /* host = mesin pemilik agent, WAJIB IP/hostname dari URL. Jangan pakai
+     body.host: agent melaporkan socket.gethostname() (mis. vps-drbupv-18182)
+     yang hanya resolve di mesinnya sendiri, dan panel jadi menulis baris hosts
+     hantu yang tak bisa dihubungi. */
+  const host = parsed.hostname;
   const candidate: ServerRecord = {
     id: `s${Date.now()}`,
     name: String(body.name ?? "").trim() || url,

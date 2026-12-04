@@ -114,9 +114,9 @@ export default function NodesPage() {
                       <span className="mono" style={{ fontSize: 11 }}>
                         {n.capacity.cores} core · {n.capacity.mem_mb} MB
                         <br />
-                        terpakai {n.capacity.alloc_cpu_pct}% · {n.capacity.alloc_mem_mb} MB
+                        terjatah {n.capacity.alloc_mem_mb} MB · CPU {n.capacity.alloc_cpu_pct}%
                         <br />
-                        sisa {n.capacity.free_cpu_pct}% · {n.capacity.free_mem_mb} MB
+                        sisa {n.capacity.free_mem_mb} MB · CPU {n.capacity.free_cpu_pct}%
                         <br />
                         disk bebas {n.capacity.disk_gb_free} GB
                       </span>

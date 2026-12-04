@@ -12,6 +12,7 @@ Bentuk data mengikuti lib/types.ts panel (AgentStatus, Metrics, NodeCapacity).
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import re
@@ -41,6 +42,26 @@ CPU_LAST: dict[str, tuple[float, float]] = {}
 PERF_MODS = ["lithium", "ferrite-core", "krypton", "c2me-fabric", "vmp-fabric"]
 PERF_PLUGINS = ["spark", "chunky"]
 PLUGIN_LOADERS = {"paper", "purpur", "spigot", "bukkit"}
+
+# PowerNukkitX (bedrock) tidak punya server.properties, eula.txt, atau RCON:
+# konfigurasinya pnx.yml (YAML) dan port default-nya UDP 19132.
+PNX_DEFAULT_PORT = 19132
+PNX_GAMEMODE = {"survival": 0, "creative": 1, "adventure": 2, "spectator": 6}
+PNX_DIFFICULTY = {"peaceful": 0, "easy": 1, "normal": 2, "hard": 3}
+PNX_EDITABLE = [
+    ("settings.port", "Port UDP"),
+    ("settings.motd", "MOTD"),
+    ("settings.sub-motd", "Sub-MOTD"),
+    ("settings.maxPlayers", "Maks pemain"),
+    ("settings.defaultLevelName", "Nama dunia"),
+    ("settings.allowList", "Allowlist (true/false)"),
+    ("settings.xboxAuth", "Xbox auth / online-mode (true/false)"),
+    ("gameplay-settings.gamemode", "Gamemode (0 survival, 1 creative, 2 adventure, 6 spectator)"),
+    ("gameplay-settings.difficulty", "Difficulty (0 peaceful, 1 easy, 2 normal, 3 hard)"),
+    ("gameplay-settings.viewDistance", "View distance"),
+    ("gameplay-settings.spawnProtection", "Spawn protection"),
+    ("gameplay-settings.pvp", "PVP (true/false)"),
+]
 
 
 # ---------------------------------------------------------------- conf & util
@@ -88,7 +109,7 @@ def loader() -> str:
 
 
 def mods_dir() -> Path:
-    return mc_dir() / ("plugins" if loader() in PLUGIN_LOADERS else "mods")
+    return mc_dir() / ("plugins" if loader() in PLUGIN_LOADERS | {"bedrock"} else "mods")
 
 
 def run(cmd: list[str] | str, timeout: int = TIMEOUT, cwd: str | None = None) -> tuple[int, str]:
@@ -129,7 +150,77 @@ def java_bin() -> str:
     return "java"
 
 
+def pnx_path() -> Path:
+    return mc_dir() / "pnx.yml"
+
+
+def pnx_read() -> dict[str, str]:
+    """Flat `section.key` -> skalar dari pnx.yml. Cukup untuk kunci yang kita pakai."""
+    out: dict[str, str] = {}
+    path = pnx_path()
+    if not path.exists():
+        return out
+    section = ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[:1].isspace():
+            section = line.split(":", 1)[0].strip()
+            continue
+        # hanya kunci tingkat-1 di dalam section (indent 2) yang dianggap milik section
+        if len(line) - len(line.lstrip()) != 2:
+            continue
+        key, _, value = line.strip().partition(":")
+        value = value.strip().strip("'\"")
+        if key and value:
+            out[f"{section}.{key}"] = value
+    return out
+
+
+def pnx_write(changes: dict[str, str]) -> dict[str, str]:
+    """Tulis balik kunci pnx.yml di tempat (baris indent-2), sisanya utuh."""
+    path = pnx_path()
+    if not path.exists():
+        raise ValueError("pnx.yml belum ada — jalankan server sekali dulu")
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    section = ""
+    done: dict[str, str] = {}
+    for i, line in enumerate(lines):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line[:1].isspace():
+            section = line.split(":", 1)[0].strip()
+            continue
+        if len(line) - len(line.lstrip()) != 2:
+            continue
+        key = line.strip().split(":", 1)[0].strip()
+        full = f"{section}.{key}"
+        if full in changes:
+            lines[i] = f"  {key}: {changes[full]}"
+            done[full] = changes[full]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return done
+
+
+def pnx_props() -> dict[str, str]:
+    """pnx.yml diterjemahkan ke nama kunci ala server.properties supaya sample() tetap satu jalur."""
+    pnx = pnx_read()
+    return {
+        "server-port": pnx.get("settings.port", str(PNX_DEFAULT_PORT)),
+        "motd": pnx.get("settings.motd", ""),
+        "max-players": pnx.get("settings.maxPlayers", "20"),
+        "level-name": pnx.get("settings.defaultLevelName", "world"),
+        "online-mode": pnx.get("settings.xboxAuth", "true"),
+        "white-list": pnx.get("settings.allowList", "false"),
+        "gamemode": pnx.get("gameplay-settings.gamemode", "0"),
+        "difficulty": pnx.get("gameplay-settings.difficulty", "1"),
+        "view-distance": pnx.get("gameplay-settings.viewDistance", "8"),
+    }
+
+
 def read_props() -> dict[str, str]:
+    if loader() == "bedrock":
+        return pnx_props()
     props: dict[str, str] = {}
     path = mc_dir() / "server.properties"
     if not path.exists():
@@ -238,6 +329,11 @@ def unit_mem_mb(text: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def unit_workdir(name: str) -> str | None:
+    match = re.search(r"^WorkingDirectory=(.+)$", unit_text(name), re.M)
+    return match.group(1).strip() if match else None
+
+
 def unit_cpu_pct(text: str) -> int | None:
     match = re.search(r"^CPUQuota=(\d+)%", text, re.M)
     return int(match.group(1)) if match else None
@@ -278,40 +374,81 @@ class RconError(RuntimeError):
     pass
 
 
+def _rcon_packet(pid: int, ptype: int, body: str) -> bytes:
+    payload = struct.pack("<ii", pid, ptype) + body.encode("utf-8") + b"\x00\x00"
+    return struct.pack("<i", len(payload)) + payload
+
+
+def _rcon_recv(sock: socket.socket) -> tuple[int, int, str]:
+    raw = sock.recv(4)
+    if len(raw) < 4:
+        raise RconError("koneksi RCON tertutup")
+    (length,) = struct.unpack("<i", raw)
+    data = b""
+    while len(data) < length:
+        chunk = sock.recv(length - len(data))
+        if not chunk:
+            break
+        data += chunk
+    pid, ptype = struct.unpack("<ii", data[:8])
+    return pid, ptype, data[8:-2].decode("utf-8", "replace")
+
+
+# Satu koneksi RCON dipakai ulang. Sebelumnya tiap poll status buka-tutup
+# koneksi baru, dan Minecraft menulis 2 baris log INFO per koneksi sehingga
+# konsol penuh "Thread RCON Client ... started/shutting down".
+_RCON: dict[tuple[str, int], socket.socket] = {}
+_RCON_LOCK = threading.Lock()
+
+
+def _rcon_drop(key: tuple[str, int]) -> None:
+    sock = _RCON.pop(key, None)
+    if sock is not None:
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
 def rcon(cmd: str, timeout: float = 6.0) -> str:
     host = conf("RCON_HOST", "127.0.0.1")
     port = int(conf("RCON_PORT", "25575") or 25575)
     password = conf("RCON_PASS", "")
     if not password:
         raise RconError("RCON_PASS belum diisi di conf")
+    key = (host, port)
 
-    def packet(pid: int, ptype: int, body: str) -> bytes:
-        payload = struct.pack("<ii", pid, ptype) + body.encode("utf-8") + b"\x00\x00"
-        return struct.pack("<i", len(payload)) + payload
+    # Satu socket tak bisa dipakai dua thread sekaligus; batasi seluruh
+    # kirim-terima, bukan cuma pembuatan koneksi.
+    with _RCON_LOCK:
+        for attempt in (1, 2):
+            fresh = key not in _RCON
+            sock = _RCON.get(key)
+            try:
+                if sock is None:
+                    sock = socket.create_connection((host, port), timeout=timeout)
+                    sock.settimeout(timeout)
+                    sock.sendall(_rcon_packet(1, 3, password))
+                    pid, _ptype, _body = _rcon_recv(sock)
+                    if pid == -1:
+                        sock.close()
+                        raise RconError("password RCON salah")
+                    _RCON[key] = sock
+                sock.sendall(_rcon_packet(2, 2, cmd))
+                _pid, _ptype, body = _rcon_recv(sock)
+                return body
+            except (OSError, RconError, struct.error):
+                _rcon_drop(key)
+                # Koneksi lama bisa mati karena server restart; ulangi sekali
+                # dengan koneksi baru. Kegagalan kedua berarti server memang mati.
+                if fresh or attempt == 2:
+                    raise
+    raise RconError("RCON gagal")
 
-    def recv(sock: socket.socket) -> tuple[int, int, str]:
-        raw = sock.recv(4)
-        if len(raw) < 4:
-            raise RconError("koneksi RCON tertutup")
-        (length,) = struct.unpack("<i", raw)
-        data = b""
-        while len(data) < length:
-            chunk = sock.recv(length - len(data))
-            if not chunk:
-                break
-            data += chunk
-        pid, ptype = struct.unpack("<ii", data[:8])
-        return pid, ptype, data[8:-2].decode("utf-8", "replace")
 
-    with socket.create_connection((host, port), timeout=timeout) as sock:
-        sock.settimeout(timeout)
-        sock.sendall(packet(1, 3, password))
-        pid, _ptype, _body = recv(sock)
-        if pid == -1:
-            raise RconError("password RCON salah")
-        sock.sendall(packet(2, 2, cmd))
-        _pid, _ptype, body = recv(sock)
-        return body
+def rcon_enabled() -> bool:
+    """PNX (bedrock) tidak punya RCON — jangan buka socket, tiap poll status akan menggantung 6 detik."""
+    return loader() != "bedrock"
 
 
 def rcon_players() -> tuple[list[str], int | None, str]:
@@ -384,8 +521,13 @@ def sample() -> dict:
     props = read_props()
     pid = svc_pid()
     cpu, mem_used = proc_stats(pid)
-    players, max_players, rcon_err = rcon_players()
-    world_mb = round(sum(dir_mb(mc_dir() / w) for w in ("world", "world_nether", "world_the_end")), 2)
+    if rcon_enabled():
+        players, max_players, rcon_err = rcon_players()
+    else:
+        players, max_players, rcon_err = [], None, ""
+    # Bedrock menyimpan semua dunia di dalam folder `worlds/`.
+    world_dirs = ("worlds",) if loader() == "bedrock" else ("world", "world_nether", "world_the_end")
+    world_mb = round(sum(dir_mb(mc_dir() / w) for w in world_dirs if (mc_dir() / w).exists()), 2)
     text = unit_text()
     mem_limit = unit_mem_mb(text) or int(conf("MEM_LIMIT_MB", "2048") or 2048)
     disk = shutil.disk_usage(str(mc_dir() if mc_dir().exists() else "/"))
@@ -402,7 +544,7 @@ def sample() -> dict:
         "port": int(props.get("server-port", conf("MC_PORT", "25565")) or 25565),
         "players": players,
         "max_players": max_players if max_players is not None else int(props.get("max-players", "20") or 20),
-        "tps": rcon_tps(),
+        "tps": rcon_tps() if rcon_enabled() else None,
         "cpu": cpu,
         "mem_used": mem_used,
         "mem_limit": mem_limit,
@@ -419,7 +561,7 @@ def sample() -> dict:
         "net_out": None,
         "world_mb": world_mb,
         "mods": jars,
-        "rcon": not rcon_err,
+        "rcon": rcon_enabled() and not rcon_err,
         "rcon_err": rcon_err,
         "online_mode": props.get("online-mode", "true") == "true",
         "log": read_log(),
@@ -431,7 +573,7 @@ def metrics() -> dict:
     cpu, mem_used = proc_stats(pid)
     text = unit_text()
     mem_limit = unit_mem_mb(text) or int(conf("MEM_LIMIT_MB", "2048") or 2048)
-    players, _max, _err = rcon_players()
+    players = rcon_players()[0] if rcon_enabled() else []
     return {
         "ts": round(time.time(), 3),
         "service": svc_active(),
@@ -439,7 +581,7 @@ def metrics() -> dict:
         "mem_used": mem_used,
         "mem_limit": mem_limit,
         "mem_pct": round(mem_used / mem_limit * 100, 1) if mem_used and mem_limit else None,
-        "tps": rcon_tps(),
+        "tps": rcon_tps() if rcon_enabled() else None,
         "players": players,
     }
 
@@ -447,10 +589,12 @@ def metrics() -> dict:
 def node_capacity() -> dict:
     cores = os.cpu_count() or 1
     mem_kb = 0
+    avail_kb = 0
     for line in Path("/proc/meminfo").read_text().splitlines():
         if line.startswith("MemTotal:"):
             mem_kb = int(line.split()[1])
-            break
+        elif line.startswith("MemAvailable:"):
+            avail_kb = int(line.split()[1])
     load1 = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
     disk = shutil.disk_usage("/")
 
@@ -459,6 +603,11 @@ def node_capacity() -> dict:
     services: list[dict] = []
     for unit in sorted(Path("/etc/systemd/system").glob("mc-*.service")):
         text = unit_text(unit.stem)
+        # ponytail: unit yatim (folder server sudah dihapus) jangan dihitung —
+        # MemoryMax-nya bikin "sisa RAM" tampak penuh padahal tidak dipakai.
+        wd = unit_workdir(unit.stem)
+        if wd and not Path(wd).is_dir():
+            continue
         cpu_pct = unit_cpu_pct(text)
         mem_mb = unit_mem_mb(text)
         if cpu_pct:
@@ -477,7 +626,12 @@ def node_capacity() -> dict:
         "disk_gb_used": round(disk.used / 1_073_741_824, 1),
         "disk_gb_free": round(disk.free / 1_073_741_824, 1),
         "alloc": {"cpu_pct": alloc_cpu, "mem_mb": alloc_mem},
-        "free": {"cpu_pct": round(cores * 100 - alloc_cpu, 1), "mem_mb": total_mem - alloc_mem},
+        # "sisa" = yang benar-benar bisa dipakai sekarang, dibatasi juga oleh
+        # jatah yang belum terpakai supaya server lama tetap bisa distart ulang.
+        "free": {
+            "cpu_pct": round(cores * 100 - alloc_cpu, 1),
+            "mem_mb": min(total_mem - alloc_mem, round(avail_kb / 1024)),
+        },
         "services": services,
     }
 
@@ -571,7 +725,8 @@ def backup_worlds(name: str | None = None) -> dict:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     label = re.sub(r"[^a-z0-9-]+", "-", conf("MC_NAME", mc_dir().name).lower()).strip("-") or "server"
     out = folder / (name or f"{label}-{stamp}.tar.gz")
-    targets = [p for p in ("world", "world_nether", "world_the_end") if (mc_dir() / p).exists()]
+    world_dirs = ("worlds",) if loader() == "bedrock" else ("world", "world_nether", "world_the_end")
+    targets = [p for p in world_dirs if (mc_dir() / p).exists()]
     if not targets:
         targets = [p.name for p in mc_dir().iterdir() if p.is_dir() and p.name not in {"logs", "libraries", "versions"}] if mc_dir().is_dir() else []
     with tarfile.open(out, "w:gz") as tar:
@@ -637,6 +792,8 @@ def mods_list() -> dict:
 
 
 def modrinth_search(query: str, limit: int, offset: int) -> dict:
+    if loader() == "bedrock":
+        raise ValueError("PowerNukkitX tidak ada di katalog Modrinth — unggah .jar plugin lewat tab Berkas")
     project_type = "plugin" if loader() in PLUGIN_LOADERS else "mod"
     facets = [[f"project_type:{project_type}"]]
     if loader() == "fabric":
@@ -694,6 +851,8 @@ def modrinth_best_file(slug: str, version: str | None = None) -> tuple[str, str]
 
 
 def mods_install(slug: str) -> dict:
+    if loader() == "bedrock":
+        raise ValueError("PowerNukkitX tidak ada di katalog Modrinth — unggah .jar plugin lewat tab Berkas")
     url, filename = modrinth_best_file(slug, mc_version())
     dest = mods_dir() / filename
     size = download(url, dest, timeout=180)
@@ -718,18 +877,59 @@ def mods_delete(name: str) -> dict:
 
 
 def properties_payload() -> dict:
+    if loader() == "bedrock":
+        pnx = pnx_read()
+        items = [{"key": k, "value": pnx.get(k, "")} for k, _label in PNX_EDITABLE if k in pnx]
+        return {"items": items, "format": "pnx.yml"}
     items = [{"key": k, "value": v} for k, v in read_props().items()]
-    return {"items": items}
+    return {"items": items, "format": "server.properties"}
+
+
+# Kunci yang tak boleh disentuh dari panel: mengubahnya memutus jalur
+# panel <-> agent, sehingga server jadi tak bisa dikendalikan lagi.
+# Port dialokasikan node saat provisioning; RCON dipakai panel untuk konsol,
+# daftar pemain, dan stop rapi.
+LOCKED_PROPS = {
+    "server-port": "port dialokasikan node",
+    "server-ip": "harus kosong agar dengar semua antarmuka",
+    "enable-rcon": "dipakai panel untuk konsol & daftar pemain",
+    "rcon.port": "dipakai panel untuk konsol & daftar pemain",
+    "rcon.password": "dipakai panel untuk konsol & daftar pemain",
+    "query.port": "bisa bentrok dengan server lain di node",
+    "settings.port": "port dialokasikan node",
+}
+
+
+def _reject_locked(before: dict[str, str], clean: dict[str, str]) -> None:
+    bad = [
+        f"{k} ({LOCKED_PROPS[k]})"
+        for k, v in clean.items()
+        if k in LOCKED_PROPS and str(before.get(k, "")) != str(v)
+    ]
+    if bad:
+        raise ValueError("terkunci, tak bisa diubah dari panel: " + ", ".join(bad))
 
 
 def properties_save(changes: dict[str, str]) -> dict:
     if not isinstance(changes, dict) or not changes:
         raise ValueError("tidak ada perubahan")
+    if loader() == "bedrock":
+        allowed = {k for k, _label in PNX_EDITABLE}
+        clean = {str(k): str(v) for k, v in changes.items() if str(k) in allowed}
+        if not clean:
+            raise ValueError("tidak ada kunci pnx.yml yang dikenal")
+        before = pnx_read()
+        _reject_locked(before, clean)
+        done = pnx_write(clean)
+        changed = {k: v for k, v in done.items() if before.get(k) != v}
+        restart_keys = {"settings.xboxAuth", "settings.defaultLevelName"}
+        return {"result": {"changed": changed, "restart_needed": bool(set(changed) & restart_keys)}}
     before = read_props()
     clean = {str(k): str(v) for k, v in changes.items() if re.fullmatch(r"[A-Za-z0-9._-]+", str(k))}
+    _reject_locked(before, clean)
     write_props(clean)
     changed = {k: v for k, v in clean.items() if before.get(k) != v}
-    restart_keys = {"server-port", "online-mode", "level-name", "level-seed", "view-distance", "simulation-distance", "enable-rcon", "rcon.port"}
+    restart_keys = {"online-mode", "level-name", "level-seed", "view-distance", "simulation-distance"}
     return {"result": {"changed": changed, "restart_needed": bool(set(changed) & restart_keys)}}
 
 
@@ -794,7 +994,17 @@ def versions_for(software: str) -> list[str]:
     """Versi rilis per software, terbaru lebih dulu."""
     sw = (software or "vanilla").lower()
     if sw == "bedrock":
-        return []
+        try:
+            data = http_json("https://api.github.com/repos/PowerNukkitX/PowerNukkitX/releases?per_page=30")
+        except Exception:  # noqa: BLE001 - rate limit GitHub tidak boleh mematikan halaman versi
+            return ["3.0.6"]
+        versions = [
+            r.get("tag_name", "")
+            for r in data
+            if not r.get("prerelease") and not r.get("draft")
+            and re.fullmatch(r"\d+\.\d+\.\d+", r.get("tag_name", "") or "")
+        ]
+        return versions or ["3.0.6"]
     if sw == "paper":
         data = http_json("https://fill.papermc.io/v3/projects/paper/versions")
         ids = [
@@ -822,6 +1032,10 @@ def manifest_versions() -> list[str]:
 
 
 def server_jar_url(software: str, version: str) -> tuple[str, str]:
+    if software == "bedrock":
+        if version:
+            return f"https://github.com/PowerNukkitX/PowerNukkitX/releases/download/{version}/powernukkitx.jar", "server.jar"
+        return "https://github.com/PowerNukkitX/PowerNukkitX/releases/download/3.0.6/powernukkitx.jar", "server.jar"
     if software == "fabric":
         data = http_json("https://meta.fabricmc.net/v2/versions/loader/" + urllib.parse.quote(version))
         loader_version = data[0]["loader"]["version"]
@@ -879,6 +1093,8 @@ def action(body: dict) -> dict:
         if code != 0:
             raise ValueError(out.strip()[-300:] or f"systemctl {kind} gagal")
         return {"output": out.strip() or f"{kind} dikirim"}
+    if kind in {"cmd", "player"} and not rcon_enabled():
+        raise ValueError("PowerNukkitX tidak punya RCON — perintah konsol tidak bisa dikirim dari panel")
     if kind == "cmd":
         cmd = str(body.get("cmd") or "").strip()
         if not cmd:
@@ -912,7 +1128,9 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
         f"{limits}"
         "Restart=always\n"
         "RestartSec=10\n"
-        "SuccessExitStatus=0 1\n\n"
+        # 143 = SIGTERM (systemctl stop). Tanpa ini unit ditandai "failed"
+        # tiap stop normal, padahal server berhenti rapi.
+        "SuccessExitStatus=0 1 143\n\n"
         "[Install]\n"
         "WantedBy=multi-user.target\n"
     )
@@ -979,6 +1197,27 @@ def used_agent_ports() -> set[int]:
     return ports
 
 
+def port_busy(port: int, software: str) -> bool:
+    """Port dipakai server lain di node ini? Bedrock UDP, Java TCP — boleh nomor sama."""
+    udp = software == "bedrock"
+    for conf_file in Path("/etc").glob("mc-agent*.conf"):
+        try:
+            text = conf_file.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if f"MC_PORT={port}" not in text:
+            continue
+        other_udp = "LOADER=bedrock" in text
+        if other_udp == udp:
+            return True
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("0.0.0.0", port))
+        except OSError:
+            return True
+    return False
+
+
 def free_agent_port(start: int = 8091) -> int:
     used = used_agent_ports()
     port = start
@@ -999,13 +1238,16 @@ def provision(payload: dict) -> dict:
     heap_mb = int(payload.get("heap_mb") or 1024)
     ram_mb = int(payload.get("ram_mb") or heap_mb + 768)
     cpu_pct = int(payload.get("cpu_pct") or 0)
-    mc_port = int(payload.get("port") or 25565)
+    mc_port = int(payload.get("port") or (PNX_DEFAULT_PORT if software == "bedrock" else 25565))
     skipped: list[str] = []
-
-    if software == "bedrock":
-        raise ValueError("bedrock (PowerNukkitX) belum didukung agent ini")
-    if not version:
-        raise ValueError("mc_version wajib")
+    # Wizard menjanjikan port yang sudah dipakai digeser otomatis — dulu hanya teks.
+    requested_port = mc_port
+    while port_busy(mc_port, software) and mc_port < requested_port + 100:
+        mc_port += 1
+    if mc_port != requested_port:
+        skipped.append(f"port {requested_port} dipakai, memakai {mc_port}")
+    if software == "bedrock" and not version:
+        raise ValueError("versi bedrock wajib (contoh: 3.0.6)")
 
     set_progress(3, f"menyiapkan folder {slug}")
     directory = Path("/opt/mc-servers") / slug
@@ -1017,27 +1259,12 @@ def provision(payload: dict) -> dict:
 
     set_progress(45, "menulis konfigurasi")
     rcon_pass = rand_hex(12)
-    props = {
-        "motd": str(payload.get("motd") or name),
-        "server-port": str(mc_port),
-        "max-players": str(payload.get("max_players") or 20),
-        "gamemode": str(payload.get("gamemode") or "survival"),
-        "difficulty": str(payload.get("difficulty") or "easy"),
-        "view-distance": str(payload.get("view_distance") or 10),
-        "simulation-distance": str(payload.get("sim_distance") or 10),
-        "online-mode": "true" if payload.get("online_mode", True) else "false",
-        "white-list": "true" if payload.get("whitelist") else "false",
-        "enable-rcon": "true",
-        "rcon.port": "25575",
-        "rcon.password": rcon_pass,
-        "enable-command-block": "true",
-        "level-name": "world",
-        "spawn-protection": "0",
-    }
-    if payload.get("seed"):
-        props["level-seed"] = str(payload["seed"])
-    write_props_to(directory / "server.properties", props)
-    (directory / "eula.txt").write_text("eula=true\n")
+    if software == "bedrock":
+        write_pnx_config(directory, name, mc_port, payload)
+    else:
+        write_props_to(directory / "server.properties", build_props(name, mc_port, rcon_pass, payload))
+        (directory / "eula.txt").write_text("eula=true\n")
+
 
     set_progress(55, "memasang mod performa")
     if payload.get("perf_template") and software == "fabric":
@@ -1071,6 +1298,7 @@ def provision(payload: dict) -> dict:
             f"SLUG={slug}",
             f"SERVICE={svc}",
             f"PORT={agent_port_new}",
+            "HOST=127.0.0.1",
             f"TOKEN={token}",
             "RCON_HOST=127.0.0.1",
             "RCON_PORT=25575",
@@ -1103,6 +1331,56 @@ def provision(payload: dict) -> dict:
         "skipped": skipped,
         "output": f"{name} hidup di port {mc_port}, agent :{agent_port_new}",
     }
+
+
+def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[str, str]:
+    props = {
+        "motd": str(payload.get("motd") or name),
+        "server-port": str(mc_port),
+        "max-players": str(payload.get("max_players") or 20),
+        "gamemode": str(payload.get("gamemode") or "survival"),
+        "difficulty": str(payload.get("difficulty") or "easy"),
+        "view-distance": str(payload.get("view_distance") or 10),
+        "simulation-distance": str(payload.get("sim_distance") or 10),
+        "online-mode": "true" if payload.get("online_mode", True) else "false",
+        "white-list": "true" if payload.get("whitelist") else "false",
+        "enable-rcon": "true",
+        "rcon.port": "25575",
+        "rcon.password": rcon_pass,
+        "enable-command-block": "true",
+        "level-name": "world",
+        "spawn-protection": "0",
+    }
+    if payload.get("seed"):
+        props["level-seed"] = str(payload["seed"])
+    return props
+
+
+def write_pnx_config(directory: Path, name: str, mc_port: int, payload: dict) -> None:
+    """pnx.yml minimal — PNX mengisi sendiri kunci lain dengan default saat start pertama."""
+    def flag(v, default: str) -> str:
+        return default if v is None else ("true" if v else "false")
+
+    gm = PNX_GAMEMODE.get(str(payload.get("gamemode") or "survival").lower(), 0)
+    diff = PNX_DIFFICULTY.get(str(payload.get("difficulty") or "easy").lower(), 1)
+    (directory / "pnx.yml").write_text(
+        "settings:\n"
+        "  ip: 0.0.0.0\n"
+        f"  port: {mc_port}\n"
+        f"  maxPlayers: {int(payload.get('max_players') or 20)}\n"
+        "  defaultLevelName: world\n"
+        f"  allowList: {flag(payload.get('whitelist'), 'false')}\n"
+        f"  motd: {str(payload.get('motd') or name)}\n"
+        f"  xboxAuth: {flag(payload.get('online_mode'), 'true')}\n"
+        "  language: eng\n"
+        "gameplay-settings:\n"
+        f"  viewDistance: {int(payload.get('view_distance') or 8)}\n"
+        f"  gamemode: {gm}\n"
+        f"  difficulty: {diff}\n"
+        "  enableCommandBlocks: true\n"
+        "  spawnProtection: 0\n",
+        encoding="utf-8",
+    )
 
 
 def write_props_to(path: Path, props: dict[str, str]) -> None:
@@ -1207,6 +1485,76 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("body harus objek JSON")
         return data
 
+    def relay(self, full: str) -> None:
+        """Teruskan permintaan mentah ke agent per-server di 127.0.0.1:<port>.
+
+        Node hanya punya satu port yang diteruskan NAT (8090). Agent per-server
+        (8091+) hidup di host yang sama tapi tak terjangkau dari luar, jadi panel
+        memanggilnya lewat sini. Tanpa ini panel menyimpan url :8091 dan
+        menghasilkan "Unexpected token '<'" (halaman HTML penyewa lain) atau
+        "tak terjangkau" (NAT hairpin mati).
+
+        Query string ikut (dipakai /files?download=, /versions?software=) dan
+        badan balasan disalin apa adanya — unduhan arsip bisa ratusan MB, jadi
+        jangan ditampung di memori atau dipaksa JSON.
+        """
+        m = re.fullmatch(r"/s/(\d+)(/.*)", full)
+        if not m:
+            self._send(404, {"error": "endpoint tidak dikenal"})
+            return
+        port, rest = int(m.group(1)), m.group(2)
+        # Port 8090 = node ini sendiri; relai ke dirinya sendiri = loop tak berujung.
+        if port == agent_port() or port < 1024 or port > 65535:
+            self._send(400, {"error": "port relai tidak sah"})
+            return
+        token = ""
+        for c in Path("/etc").glob("mc-agent*.conf"):
+            lines = c.read_text(errors="replace").splitlines()
+            if any(l.startswith("PORT=") and l.split("=", 1)[1].strip() == str(port) for l in lines):
+                for l in lines:
+                    if l.startswith("TOKEN="):
+                        token = l.split("=", 1)[1].strip()
+        if not token:
+            self._send(404, {"error": f"tidak ada agent untuk port {port}"})
+            return
+        # Panel hanya tahu token server, bukan token node. Terima keduanya:
+        # relai tetap tertutup untuk pihak lain karena keduanya rahasia.
+        got = self.headers.get("X-Agent-Token", "")
+        if got not in (token, conf("TOKEN", "")):
+            self._send(401, {"error": "token agent tidak cocok"})
+            return
+        body = None
+        if self.command == "POST":
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        headers = {"X-Agent-Token": token}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1800)
+        try:
+            conn.request(self.command, rest, body=body, headers=headers)
+            res = conn.getresponse()
+            self.send_response(res.status)
+            for key in ("Content-Type", "Content-Length", "Content-Disposition"):
+                val = res.getheader(key)
+                if val:
+                    self.send_header(key, val)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while True:
+                chunk = res.read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as exc:  # noqa: BLE001
+            try:
+                self._send(502, {"error": f"relai gagal: {exc}"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        finally:
+            conn.close()
+
     # -- GET
     def do_GET(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
@@ -1214,6 +1562,9 @@ class Handler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         if path == "/health":
             self._send(200, {"ok": True, "name": conf("MC_NAME", ""), "service": svc_active()})
+            return
+        if path.startswith("/s/"):
+            self.relay(self.path)
             return
         if not self._auth_ok():
             return
@@ -1274,6 +1625,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if path.startswith("/s/"):
+            self.relay(self.path)
+            return
         if not self._auth_ok():
             return
         try:
@@ -1358,7 +1712,10 @@ def main() -> int:
     port = agent_port()
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-    httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    # ponytail: agent per-server dengar di loopback (HOST=127.0.0.1 di conf-nya)
+    # supaya tak ada jalan masuk kedua dari internet; panel memanggilnya lewat
+    # relai node :8090. Node sendiri tetap 0.0.0.0 karena satu-satunya pintu.
+    httpd = ThreadingHTTPServer((conf("HOST", "0.0.0.0"), port), Handler)
     print(f"mc-agent {conf('MC_NAME', socket.gethostname())} listening on :{port} (dir {mc_dir()})", flush=True)
     try:
         httpd.serve_forever()

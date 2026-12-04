@@ -8,7 +8,7 @@
 // bertahan meski halaman ditutup.
 
 import { callAgent } from "./agent";
-import { audit, dbInsertServer, dbSetServerOwner, dbUpdateJob, dbUpsertHost } from "./db";
+import { audit, dbInsertServer, dbSetServerOwner, dbUpdateJob } from "./db";
 import type { ServerRecord } from "./types";
 
 export type ProvisionResult = {
@@ -70,7 +70,10 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     await poller;
 
     const result = res.result ?? {};
-    const host = result.host ?? (new URL(target.url).hostname || target.host);
+    // host WAJIB dari URL node yang dipakai wizard, bukan dari agent: agent
+    // melaporkan `socket.gethostname()`, nama yang hanya resolve di mesinnya
+    // sendiri (127.0.1.1) sehingga panel mendapat fetch failed di mesin lain.
+    const host = new URL(target.url).hostname || target.host;
     const agentPort = result.agent_port;
 
     if (!agentPort) {
@@ -96,10 +99,8 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
       audit("server.owner", entry.name, "ok", { serverId: entry.id, owner_id: ownerId });
     }
 
-    // hosts = registry NODE (base agent), bukan agent milik server ini: satu mesin
-    // bisa multi-server dan baris hosts harus tetap menunjuk provisioner yang
-    // dipakai wizard, bukan agent server terakhir yang menulis.
-    dbUpsertHost({ host, url: target.url, token: target.token });
+    // hosts = registry NODE. Node sudah didaftarkan oleh alur "Pasang agent";
+    // upsert di sini hanya menambah baris duplikat (hostname alih-alih IP).
 
     dbUpdateJob(jobId, {
       status: "done",

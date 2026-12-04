@@ -20,7 +20,7 @@ const SOFTWARE = [
   { id: "paper", name: "Paper", desc: "Ekosistem plugin Bukkit.", rec: false },
   { id: "purpur", name: "Purpur", desc: "Fork Paper, lebih banyak opsi.", rec: false },
   { id: "vanilla", name: "Vanilla", desc: "Tanpa mod/plugin.", rec: false },
-  { id: "bedrock", name: "PowerNukkitX", desc: "Bedrock Edition (eksperimental).", rec: false },
+  { id: "bedrock", name: "PowerNukkitX", desc: "Bedrock Edition — port UDP 19132, config pnx.yml, tanpa RCON.", rec: false },
 ] as const;
 
 const NAME_CHIPS = ["Survival World", "Creative Hub", "SMP Server", "Mini Games", "Modded World"];
@@ -69,6 +69,11 @@ export function NewServerWizard() {
   const [ensuring, setEnsuring] = useState(false);
   const [jobId, setJobId] = useState<number | null>(null);
   const navigated = useRef(false);
+
+  // Bedrock (PowerNukkitX) default-nya UDP 19132; Java edition 25565.
+  useEffect(() => {
+    setPort(software === "bedrock" ? 19132 : 25565);
+  }, [software]);
 
   // Default ke agent yang benar-benar merespons: agent mati tidak bisa dipakai
   // untuk membaca daftar versi/perfset, dan itu bukan kesalahan pengguna.
@@ -143,7 +148,8 @@ export function NewServerWizard() {
 
   const canNext = useMemo(() => {
     if (step === 1) return name.trim().length > 0;
-    if (step === 2) return eula;
+    // EULA Mojang tidak berlaku untuk PowerNukkitX — jangan halangi pembuatan server bedrock.
+    if (step === 2) return eula || software === "bedrock";
     if (step === 3) return !!mc;
     if (step === 7) return !!ip;
     return true;
@@ -440,7 +446,7 @@ export function NewServerWizard() {
                 <div className="set-grid">
                   <div className="set">
                     <label htmlFor="wz-port">Port</label>
-                    <input id="wz-port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || 25565)} />
+                    <input id="wz-port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || (software === "bedrock" ? 19132 : 25565))} />
                   </div>
                   <div className="set">
                     <label htmlFor="wz-max">Maks pemain</label>
