@@ -530,7 +530,10 @@ def sample() -> dict:
     world_mb = round(sum(dir_mb(mc_dir() / w) for w in world_dirs if (mc_dir() / w).exists()), 2)
     text = unit_text()
     mem_limit = unit_mem_mb(text) or int(conf("MEM_LIMIT_MB", "2048") or 2048)
-    disk = shutil.disk_usage(str(mc_dir() if mc_dir().exists() else "/"))
+    # Disk = folder server ini, bukan disk fisik node (48 GB di VPS 1 penyewa
+    # menyesatkan). Jatah paket dari conf; tanpa itu (server lama) pakai total fisik.
+    used_gb = round(dir_mb(mc_dir()) / 1024, 2) if mc_dir().exists() else 0.0
+    storage_gb = float(conf("STORAGE_GB", "") or 0) or None
     jars: list[str] = []
     if mods_dir().is_dir():
         jars = sorted(p.name for p in mods_dir().iterdir() if re.search(r"\.jar(\.disabled)?$", p.name, re.I))
@@ -555,8 +558,8 @@ def sample() -> dict:
         "since": svc_since(),
         "load": " ".join(f"{v:.2f}" for v in os.getloadavg()) if hasattr(os, "getloadavg") else "",
         "uptime": int(float(Path("/proc/uptime").read_text().split()[0])),
-        "disk_used": round(disk.used / 1_073_741_824, 2),
-        "disk_total": round(disk.total / 1_073_741_824, 2),
+        "disk_used": used_gb,
+        "disk_total": storage_gb or round(shutil.disk_usage("/").total / 1_073_741_824, 2),
         "net_in": None,
         "net_out": None,
         "world_mb": world_mb,
@@ -972,13 +975,18 @@ def resources_save(body: dict) -> dict:
     lines = [line for line in text.splitlines() if not line.startswith("ExecStart=")]
     out: list[str] = []
     for line in lines:
-        if line.startswith("MemoryMax=") or line.startswith("CPUQuota="):
+        if line.startswith(("MemoryMax=", "MemoryHigh=", "MemorySwapMax=", "CPUQuota=")):
             continue
         out.append(line)
         if line.startswith("Type="):
             continue
     out.insert(out.index("[Service]") + 1, f"ExecStart={new_exec}")
-    out.append(f"MemoryMax={xmx + 768}M")
+    # Batas memori ditulis ulang lengkap: tanpa MemoryHigh/MemorySwapMax, tab
+    # Resources akan menghapus isolasi ala Pterodactyl yang dipasang saat provisioning.
+    quota = xmx + 768
+    out.append(f"MemoryHigh={int(quota * 0.95)}M")
+    out.append(f"MemoryMax={quota}M")
+    out.append("MemorySwapMax=0")
     if cpu:
         out.append(f"CPUQuota={cpu}%")
     unit_write(service(), "\n".join(out) + "\n")
@@ -1114,7 +1122,14 @@ def action(body: dict) -> dict:
 
 
 def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct: int, jar: str = "server.jar") -> str:
-    limits = f"MemoryMax={ram_mb}M\n" if ram_mb else ""
+    # Isolasi ala Pterodactyl: kuota hanya membatasi server sendiri, jadi yang
+    # kelebihan muatan dibunuh+restart sendiri tanpa mengganggu server lain.
+    #   MemoryHigh 95% -> JVM throttled (GC makin rajin) sebelum hard limit;
+    #   MemorySwapMax 0 -> tak boleh pinjam swap node (RAM node cuma ~2 GB);
+    #   MemoryMax       -> hard kill (OOM) di 100% kuota, unit restart sendiri.
+    limits = f"MemoryHigh={int(ram_mb * 0.95)}M\n" if ram_mb else ""
+    limits += f"MemoryMax={ram_mb}M\n" if ram_mb else ""
+    limits += "MemorySwapMax=0\n" if ram_mb else ""
     limits += f"CPUQuota={cpu_pct}%\n" if cpu_pct else ""
     return (
         "[Unit]\n"
@@ -1304,6 +1319,7 @@ def provision(payload: dict) -> dict:
             "RCON_PORT=25575",
             f"RCON_PASS={rcon_pass}",
             f"MEM_LIMIT_MB={ram_mb}",
+            f"STORAGE_GB={payload.get('storage_gb') or 5}",
             f"BACKUP_DIR=/var/backups/minecraft/{slug}",
             f"LOADER={software}",
             "",
