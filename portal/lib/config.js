@@ -149,12 +149,12 @@ export const features = [
   {
     icon: "files",
     title: "Berkas & mod",
-    body: "Unggah, edit, dan hapus berkas di folder server. Mod dari Modrinth dipasang dari panel, otomatis disaring untuk sisi server.",
+    body: "Unggah, edit, dan hapus berkas di folder server. Mod dari Modrinth dipasang dari panel.",
   },
   {
     icon: "quota",
-    title: "Kuota yang ditegakkan",
-    body: "RAM tiap server dikunci terpisah di level sistem. Satu server yang sibuk tidak bisa menghabiskan RAM server lain di mesin yang sama.",
+    title: "Resource",
+    body: "RAM dan CPU tiap server diatur terpisah di panel, jadi satu server yang sibuk tidak mengganggu server lain di mesin yang sama. Pemakaian bisa dipantau langsung dari grafik di panel.",
   },
   {
     icon: "cron",
@@ -171,7 +171,7 @@ export const features = [
 export const faqs = [
   {
     q: "Bisa pasang mod sendiri?",
-    a: "Bisa. Untuk Fabric, unggah jar ke folder mods lewat panel; untuk Paper, pasang plugin dari katalog Modrinth (disaring khusus server). Mod sisi klien seperti Sodium atau Iris tidak perlu dipasang di server.",
+    a: "Bisa. Untuk Fabric, unggah jar ke folder mods lewat panel; untuk Paper, pasang plugin dari katalog Modrinth.",
   },
   {
     q: "Versi Minecraft apa saja yang didukung?",
@@ -187,7 +187,7 @@ export const faqs = [
   },
   {
     q: "Berapa lama server aktif setelah bayar?",
-    a: "Server baru disiapkan dalam hitungan menit. Untuk node baru, unduhan Java dan server jar pertama bisa memakan 10–20 menit tergantung koneksi.",
+    a: "Server baru disiapkan dalam hitungan menit setelah pembayaran dikonfirmasi.",
   },
 ];
 
