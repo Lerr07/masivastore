@@ -35,14 +35,14 @@ export default function Home() {
             </ul>
 
             <div className="hero-term" aria-hidden="true">
-              <div className="bar"><i />console · smp-kamu</div>
+              <div className="bar"><i />console</div>
               <pre>
                 <span className="d">[04:41:07]</span> Loading 11 mods{"\n"}
                 <span className="d">[04:41:08]</span> fabric-api, lithium, c2me{"\n"}
                 <span className="d">[04:41:09]</span> Preparing level world{"\n"}
                 <span className="g">[04:41:14]</span> Done (4.812s)! type help{"\n"}
-                <span className="d">[04:41:20]</span> Andi joined the game{"\n"}
-                <span className="d">[04:41:22]</span> Budi joined the game
+                <span className="d">[04:41:20]</span> Steve joined the game{"\n"}
+                <span className="d">[04:41:22]</span> Elly joined the game
               </pre>
             </div>
           </div>
