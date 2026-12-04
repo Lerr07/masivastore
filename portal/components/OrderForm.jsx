@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { plans, site, waLink, waReady } from "@/lib/config";
+import { plans, site, waLink } from "@/lib/config";
 
 /* Satu-satunya komponen interaktif: menyusun pesan WhatsApp dari isian.
    Tidak ada data yang dikirim ke server — portal ini statis. */
@@ -26,11 +26,7 @@ export default function OrderForm({ initialPlan = "" }) {
   const [versiNote, setVersiNote] = useState("memuat daftar versi…");
   const [versiGagal, setVersiGagal] = useState(false);
   const [versiNonce, setVersiNonce] = useState(0);
-  const [hint, setHint] = useState(
-    waReady
-      ? "Isi formulir, lalu pesanan dikirim lewat WhatsApp."
-      : null,
-  );
+  const [hint, setHint] = useState("");
 
   // Ekspor statis tidak bisa membaca query di server, jadi ?paket= dibaca di klien.
   useEffect(() => {
@@ -81,17 +77,7 @@ export default function OrderForm({ initialPlan = "" }) {
     ];
     if (form.kontak.trim()) lines.push(`Kontak: ${form.kontak.trim()}`);
     const href = waLink(lines.join("\n"));
-    if (!href) {
-      const text = lines.join("\n");
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).then(
-          () => setHint("Pesanan disalin. Tempel di halaman Kontak untuk mengirimnya."),
-          () => setHint("Salin manual pesanan ini lalu kirim lewat halaman Kontak."),
-        );
-      } else setHint("Salin manual pesanan ini lalu kirim lewat halaman Kontak.");
-      return;
-    }
-    window.open(href, "_blank", "noopener");
+    window.open(href || `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener");
     setHint("Pesan dibuka di WhatsApp. Kalau tidak terbuka, izinkan pop-up untuk situs ini.");
   };
 
@@ -158,7 +144,7 @@ export default function OrderForm({ initialPlan = "" }) {
         <input id="fKontak" type="tel" inputMode="numeric" maxLength={16} placeholder="08xxxxxxxxx" value={form.kontak} onChange={set("kontak")} />
       </div>
       <button className="btn primary" type="submit" style={{ width: "100%" }}>
-        {waReady ? "Kirim lewat WhatsApp" : "Salin pesanan"}
+        Pesan sekarang
       </button>
       <p className="hint" aria-live="polite">{hint}</p>
     </form>
