@@ -1,7 +1,7 @@
 // Paket jualan — satu sumber untuk /order, /saldo, persetujuan owner, dan kuota saat provisioning.
 // Harga di sini (price_idr) adalah yang dipotong dari saldo klien. Ubah angkanya di sini saja.
 
-export type PlanId = "dirt" | "wood" | "stone" | "iron" | "gold" | "diamond" | "netherite";
+export type PlanId = "test" | "dirt" | "wood" | "stone" | "iron" | "gold" | "diamond" | "netherite";
 
 export type Plan = {
   id: PlanId;
@@ -20,6 +20,20 @@ export type Plan = {
 };
 
 export const PLANS: Plan[] = [
+  {
+    // Paket uji internal: spek paling kecil supaya bisa dicoba di node 2 GB.
+    id: "test",
+    name: "Test (Uji Coba)",
+    heap_mb: 512,
+    // 512 heap + 512 untuk JVM/metaspace. Sengaja di bawah pola heap+768 supaya
+    // masih lolos cek "RAM bebas ≥ ram_mb + NODE_HEADROOM_MB" di node 2 GB.
+    ram_mb: 1024,
+    cpu_pct: 50,
+    storage_gb: 2,
+    slots: 2,
+    price_idr: 1000,
+    best: "1 – 2 Pemain • Paket uji coba, bukan untuk produksi",
+  },
   {
     id: "dirt",
     name: "Dirt (Starter)",
