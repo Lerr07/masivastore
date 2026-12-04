@@ -14,7 +14,7 @@ export default function Home() {
       <section className="hero">
         <div className="wrap hero-in">
           <div>
-            <p className="mono">Server Minecraft Java</p>
+            <p className="mono">Server Minecraft Java dan Bedrock</p>
             <h1>
               Server Minecraft yang kamu <em>pegang sendiri</em>.
             </h1>
