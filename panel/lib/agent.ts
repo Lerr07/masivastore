@@ -60,6 +60,19 @@ function relayPath(url: string): string | null {
   return `/s/${port}${u.pathname}${u.search}`;
 }
 
+/**
+ * Panel dan node bisa berada di mesin yang sama di balik NAT provider (VPS ini:
+ * eth0 10.10.0.187, IP publik 173.212.202.60 tidak ada di antarmuka). Dari
+ * dalam VPS, memanggil IP publiknya sendiri menggantung sampai timeout karena
+ * hairpin NAT mati. Bila panel tahu IP publik nodenya (MC_NODE_PUBLIC_IP),
+ * alamat itu ditukar ke loopback — jalur tetap sama, hanya lompatannya lokal.
+ * Panel di mesin lain tidak set env ini, jadi tetap memakai IP publik.
+ */
+function reachableHost(hostname: string): string {
+  const pub = process.env.MC_NODE_PUBLIC_IP?.trim();
+  return pub && hostname === pub ? "127.0.0.1" : hostname;
+}
+
 export async function callAgent<T>(
   srv: Target,
   apiPath: string,
@@ -69,9 +82,9 @@ export async function callAgent<T>(
   const relay = relayPath(srv.url);
   // Node yang sudah meneruskan (port <= 8090) atau target yang memang bukan
   // agent per-server: apa adanya.
-  const url = relay
-    ? `http://${new URL(srv.url).hostname}:8090${relay}${apiPath}`
-    : srv.url.replace(/\/+$/, "") + apiPath;
+  const base = new URL(srv.url);
+  base.hostname = reachableHost(base.hostname);
+  const url = relay ? `http://${reachableHost(new URL(srv.url).hostname)}:8090${relay}${apiPath}` : base.href.replace(/\/+$/, "") + apiPath;
 
   const headers: Record<string, string> = {
     "X-Agent-Token": srv.token,
@@ -98,7 +111,7 @@ export async function callAgent<T>(
     // socket.gethostname() dari agent) port 8090 tertutup NAT, 127.0.0.1 panel
     // bukan mesin itu — jangan buang 15 detik untuk itu.
     const loop = new URL(url);
-    loop.hostname = srv.host && /^[0-9.]+$/.test(srv.host) ? srv.host : "127.0.0.1";
+    loop.hostname = reachableHost(srv.host && /^[0-9.]+$/.test(srv.host) ? srv.host : "127.0.0.1");
     try {
       if (loop.href === url) throw e;
       res = await send(loop.href);
@@ -130,9 +143,9 @@ export async function streamFromAgent(
   timeoutMs = 600_000,
 ): Promise<Response> {
   const relay = relayPath(srv.url);
-  const url = relay
-    ? `http://${new URL(srv.url).hostname}:8090${relay}${apiPath}`
-    : srv.url.replace(/\/+$/, "") + apiPath;
+  const base = new URL(srv.url);
+  base.hostname = reachableHost(base.hostname);
+  const url = relay ? `http://${reachableHost(new URL(srv.url).hostname)}:8090${relay}${apiPath}` : base.href.replace(/\/+$/, "") + apiPath;
   try {
     return await fetch(url, {
       headers: { "X-Agent-Token": srv.token, "User-Agent": "mc-dash/2.0" },

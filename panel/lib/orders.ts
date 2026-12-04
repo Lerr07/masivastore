@@ -6,6 +6,7 @@ import { audit, dbCreateJob, dbGetJob, dbGetOrder, dbListOrders, dbSetOrder } fr
 import { listHosts } from "./registry";
 import { startProvisionJob } from "./provision";
 import { NODE_HEADROOM_MB, planById } from "./plans";
+import { refundBalance } from "./saldo";
 import type { NodeCapacity, ServerRecord } from "./types";
 
 export type OrderRow = {
@@ -108,8 +109,13 @@ export function syncOrders(): void {
       dbSetOrder(o.id, { status: "active", server_id: serverId });
       audit("order.active", `pesanan#${o.id}`, "ok", { serverId });
     } else if (job.status === "failed") {
+      const plan = planById(o.plan);
+      // Uang sudah dipotong saat pesanan dibuat; kalau server gagal lahir,
+      // klien tidak boleh menanggungnya. Ref-nya unik per pesanan supaya
+      // syncOrders yang terpanggil berkali-kali tidak menambah saldo dua kali.
+      if (plan && plan.price_idr > 0) refundBalance(o.user_id, plan.price_idr, `order#${o.id}`);
       dbSetOrder(o.id, { status: "failed", error: job.error ?? "provisioning gagal" });
-      audit("order.failed", `pesanan#${o.id}`, "failed", { error: job.error });
+      audit("order.failed", `pesanan#${o.id}`, "failed", { error: job.error, refunded: plan?.price_idr ?? 0 });
     }
   }
 }
