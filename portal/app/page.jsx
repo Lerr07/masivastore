@@ -19,7 +19,7 @@ export default function Home() {
               Server Minecraft yang kamu <em>pegang sendiri</em>.
             </h1>
             <p className="lede wrap-p">
-              Sewakan servernya, plus console, berkas, mod, backup, dan jadwal otomatis di
+              Sewa server, live console, berkas, mod, backup, dan jadwal otomatis di
               panelmu. Untuk main bareng teman tanpa ribet.
             </p>
             <div className="cta">
