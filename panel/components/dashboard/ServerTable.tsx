@@ -124,6 +124,39 @@ export function ServerTable({
             const pct = m?.mem_pct ?? row.status?.mem_pct ?? 0;
             const max = row.status?.max_players;
 
+            // Server baru dari pesanan: provisioning masih jalan, angka live belum ada.
+            if (row.installing) {
+              const pct = Math.max(0, Math.min(100, row.installing.pct));
+              const failed = /gagal/i.test(row.installing.phase);
+              return (
+                <tr key={row.id}>
+                  <td data-l="">
+                    <b style={{ fontWeight: 600 }}>{row.name}</b>
+                    <div className="mut">{row.installing.phase}</div>
+                  </td>
+                  <td data-l="Status">
+                    <span className={failed ? "st bad" : "st lag"}>
+                      <i aria-hidden="true" />
+                      {failed ? "gagal dipasang" : "installing"}
+                    </span>
+                  </td>
+                  <td className="mono" data-l="Alamat" colSpan={5}>
+                    <span className="ram">
+                      <span className="meter">
+                        <i style={{ width: `${pct}%` }} />
+                      </span>
+                      <span>{pct}%</span>
+                    </span>
+                  </td>
+                  <td className="acts" data-l="" style={{ textAlign: "right" }}>
+                    <Link className="btn" href={`/servers/${encodeURIComponent(row.id)}`}>
+                      Detail
+                    </Link>
+                  </td>
+                </tr>
+              );
+            }
+
             return (
               <tr key={row.id}>
                 <td data-l="">

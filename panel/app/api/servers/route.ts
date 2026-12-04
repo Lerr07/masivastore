@@ -6,7 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { callAgent } from "@/lib/agent";
-import { audit, dbInsertServer, dbUpsertHost } from "@/lib/db";
+import { audit, dbGetJob, dbInsertServer, dbUpsertHost } from "@/lib/db";
 import { listServers, toPublic } from "@/lib/registry";
 import { authEnabled, requireUser, visibleServers } from "@/lib/auth";
 import type { AgentStatus, ServerRecord } from "@/lib/types";
@@ -26,6 +26,16 @@ export async function GET() {
   const rows = await Promise.all(
     servers.map(async (srv) => {
       const base = toPublic(srv);
+      // Server baru lahir SEBELUM provisioning selesai (url/token masih kosong).
+      // Jangan dipukuli ke agent — tunjukkan progres dari job-nya.
+      if (!srv.url) {
+        const job = srv.install_job ? dbGetJob(srv.install_job) : null;
+        const installing =
+          job && job.status === "running"
+            ? { pct: job.pct, phase: job.phase ?? "menyiapkan…" }
+            : { pct: job?.pct ?? 0, phase: job?.status === "failed" ? `gagal: ${job.error ?? "provisioning gagal"}` : "menyiapkan…" };
+        return { ...base, status: null, installing };
+      }
       try {
         const status = await callAgent<AgentStatus>(srv, "/status", { timeoutMs: STATUS_TIMEOUT_MS });
         return { ...base, status };

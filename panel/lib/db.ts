@@ -202,6 +202,9 @@ function migrate(db: Db) {
   if (!cols.includes("owner_id")) db.exec("ALTER TABLE servers ADD COLUMN owner_id INTEGER");
   // Saldo klien (Rupiah). 0 = belum pernah isi.
   if (!userCols.includes("balance")) db.exec("ALTER TABLE users ADD COLUMN balance INTEGER NOT NULL DEFAULT 0");
+  // install_job: job provisioning yang sedang memasang server ini. NULL = sudah selesai
+  // / server terdaftar manual. Dipakai /api/servers untuk menampilkan status "installing".
+  if (!cols.includes("install_job")) db.exec("ALTER TABLE servers ADD COLUMN install_job INTEGER");
 }
 
 function open(): Db {
@@ -232,6 +235,7 @@ type ServerRowDb = {
   token: string;
   tags: string;
   created_at: string;
+  install_job: number | null;
 };
 
 function toServer(row: ServerRowDb): ServerRecord {
@@ -241,7 +245,7 @@ function toServer(row: ServerRowDb): ServerRecord {
   } catch {
     tags = [];
   }
-  return { id: row.id, name: row.name, url: row.url, host: row.host, token: row.token, tags };
+  return { id: row.id, name: row.name, url: row.url, host: row.host, token: row.token, tags, install_job: row.install_job ?? null };
 }
 
 export function dbListServers(): ServerRecord[] {
@@ -258,6 +262,31 @@ export function dbInsertServer(srv: ServerRecord): void {
   getDb()
     .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString());
+}
+
+/** Isi url/token/tags saat provisioning selesai; kosongkan penanda installing. */
+export function dbCompleteServer(
+  id: string,
+  patch: { url: string; token: string; host: string; tags?: string[] },
+): boolean {
+  const sets = ["url = ?", "token = ?", "host = ?", "install_job = NULL"];
+  if (patch.tags !== undefined) {
+    sets.push("tags = ?");
+    return (
+      Number(
+        getDb()
+          .prepare(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`)
+          .run(patch.url, patch.token, patch.host, JSON.stringify(patch.tags), id).changes,
+      ) > 0
+    );
+  }
+  return (
+    Number(
+      getDb()
+        .prepare(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`)
+        .run(patch.url, patch.token, patch.host, id).changes,
+    ) > 0
+  );
 }
 
 export function dbDeleteServer(id: string): boolean {

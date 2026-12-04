@@ -56,6 +56,8 @@ export type ServerRecord = {
   host: string;
   token: string;
   tags?: string[];
+  /** Job provisioning yang sedang memasang server ini; NULL = selesai. */
+  install_job?: number | null;
 };
 
 export type HostRecord = {
@@ -97,6 +99,8 @@ export type PublicServer = Omit<ServerRecord, "token">;
 export type ServerRow = PublicServer & {
   status: AgentStatus | null;
   error?: string;
+  /** Sedang dipasang: progres dibaca dari job provisioning, bukan agent. */
+  installing?: { pct: number; phase: string } | null;
 };
 
 export type BackupItem = { name: string; mb: number; mtime: string };

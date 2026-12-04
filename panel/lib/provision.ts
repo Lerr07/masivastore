@@ -8,7 +8,7 @@
 // bertahan meski halaman ditutup.
 
 import { callAgent } from "./agent";
-import { audit, dbInsertServer, dbSetServerOwner, dbUpdateJob } from "./db";
+import { audit, dbCompleteServer, dbDeleteServer, dbInsertServer, dbSetServerOwner, dbUpdateJob } from "./db";
 import type { ServerRecord } from "./types";
 
 export type ProvisionResult = {
@@ -37,6 +37,22 @@ export function startProvisionJob(jobId: number, target: ServerRecord, payload: 
 
 async function runProvision(jobId: number, target: ServerRecord, payload: Record<string, unknown>): Promise<void> {
   dbUpdateJob(jobId, { phase: "menghubungi agent…", pct: 2 });
+
+  // Baris server lahir SEKARANG, bukan setelah provisioning selesai: klien yang
+  // baru klik "kirim pesanan" langsung melihat servernya di /servers dengan
+  // status "installing". url/token masih kosong — diisi dbCompleteServer saat
+  // selesai, dan barisnya dihapus bila provisioning gagal.
+  const serverId = `s${Date.now()}`;
+  dbInsertServer({
+    id: serverId,
+    name: String(payload.name ?? "Server"),
+    url: "",
+    host: "",
+    token: "",
+    tags: ["installing"],
+  });
+  const ownerId = Number(payload.owner_id ?? 0) || 0;
+  if (ownerId) dbSetServerOwner(serverId, ownerId);
 
   let polling = true;
 
@@ -80,24 +96,12 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
       throw new Error("agent tidak melaporkan agent_port; server tidak bisa didaftarkan otomatis");
     }
 
-    const entry: ServerRecord = {
-      id: `s${Date.now()}`,
-      name: result.name ?? String(payload.name ?? "Server"),
+    dbCompleteServer(serverId, {
       url: `http://${host}:${agentPort}`,
       host,
       token: result.token ?? "",
       tags: [result.software ?? String(payload.software ?? ""), "baru"].filter(Boolean),
-    };
-
-    dbInsertServer(entry);
-
-    // Pemilik diisi saat baris lahir. Kalau nanti lupa diisi lewat CLI, server
-    // jadi milik semua orang (tanpa grant check) — itu yang mau dihindari.
-    const ownerId = Number(payload.owner_id ?? 0) || 0;
-    if (ownerId) {
-      dbSetServerOwner(entry.id, ownerId);
-      audit("server.owner", entry.name, "ok", { serverId: entry.id, owner_id: ownerId });
-    }
+    });
 
     // hosts = registry NODE. Node sudah didaftarkan oleh alur "Pasang agent";
     // upsert di sini hanya menambah baris duplikat (hostname alih-alih IP).
@@ -106,14 +110,15 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
       status: "done",
       pct: 100,
       phase: `selesai — server hidup di ${host}:${result.port ?? payload.port ?? 25565}`,
-      detail: { serverId: entry.id, name: entry.name, host, port: result.port, skipped: result.skipped ?? [] },
+      detail: { serverId, name: String(payload.name ?? "Server"), host, port: result.port, skipped: result.skipped ?? [] },
     });
-    audit("server.provision", entry.name, "ok", { host, port: result.port, software: entry.tags?.[0] });
+    audit("server.provision", String(payload.name ?? "Server"), "ok", { host, port: result.port, serverId });
   } catch (e) {
     polling = false;
     await poller.catch(() => undefined);
 
     const message = (e as Error).message || "gagal";
+    dbDeleteServer(serverId);
     dbUpdateJob(jobId, { status: "failed", error: message, phase: `gagal: ${message}` });
     audit("server.provision", String(payload.name ?? ""), "failed", { error: message });
   }

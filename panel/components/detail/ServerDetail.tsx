@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useServers } from "@/components/providers/ServersProvider";
+import { Panel } from "@/components/ui/Panel";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ErrorBanner } from "@/components/ui/States";
 import { addrOf, isOn } from "@/lib/format";
@@ -54,6 +55,42 @@ export function ServerDetail() {
           </div>
         </div>
         {!loading && error ? <ErrorBanner message={`Registry gagal dimuat: ${error}`} onRetry={refresh} /> : null}
+      </>
+    );
+  }
+
+  // Server yang masih dipasang: url/token agent belum ada, tab apa pun akan gagal.
+  // Tampilkan satu panel progres; halaman penuh menyusul otomatis begitu selesai.
+  if (row.installing) {
+    const pct = Math.max(0, Math.min(100, row.installing.pct));
+    const failed = /gagal/i.test(row.installing.phase);
+    return (
+      <>
+        <div className="ph">
+          <div>
+            <h1>{row.name}</h1>
+            <p>{failed ? "pemasangan gagal — saldo dikembalikan otomatis" : "server sedang dipasang…"}</p>
+          </div>
+          <div className="act">
+            <span className={failed ? "st bad" : "st lag"}>
+              <i aria-hidden="true" />
+              {failed ? "gagal dipasang" : "installing"}
+            </span>
+            <Link className="btn" href="/servers">
+              ← Semua server
+            </Link>
+          </div>
+        </div>
+        <Panel title={failed ? "Pemasangan gagal" : "Progres pemasangan"} sub={row.installing.phase}>
+          <div className="pad">
+            <span className="ram">
+              <span className="meter">
+                <i style={{ width: `${pct}%` }} />
+              </span>
+              <span>{pct}%</span>
+            </span>
+          </div>
+        </Panel>
       </>
     );
   }
