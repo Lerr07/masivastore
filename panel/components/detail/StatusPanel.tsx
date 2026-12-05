@@ -38,7 +38,7 @@ export function StatusPanel({
           <div className="res-row">
             <dt>Alamat</dt>
             <dd>
-              <b style={{ fontFamily: "var(--mono)", fontSize: 12, fontWeight: 600 }}>{addrOf(row)}</b>
+              <b style={{ fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600 }}>{addrOf(row)}</b>
             </dd>
           </div>
 
@@ -71,7 +71,7 @@ export function StatusPanel({
                   DASH
                 ) : (
                   <>
-                    {fmtNum(memUsed)} <i style={{ fontStyle: "normal", fontSize: 12, color: "var(--mut)" }}>/ {fmtNum(memLimit)} MB</i>
+                    {fmtNum(memUsed)} <i style={{ fontStyle: "normal", fontSize: 12.5, color: "var(--mut)" }}>/ {fmtNum(memLimit)} MB</i>
                   </>
                 )}
               </b>
@@ -91,7 +91,7 @@ export function StatusPanel({
                 ) : (
                   <>
                     {fmtNum(diskUsed)}{" "}
-                    <i style={{ fontStyle: "normal", fontSize: 12, color: "var(--mut)" }}>/ {fmtNum(diskTotal)} GB</i>
+                    <i style={{ fontStyle: "normal", fontSize: 12.5, color: "var(--mut)" }}>/ {fmtNum(diskTotal)} GB</i>
                   </>
                 )}
               </b>
@@ -129,7 +129,7 @@ export function StatusPanel({
             <dd>
               <b>
                 {players.length}{" "}
-                <i style={{ fontStyle: "normal", fontSize: 12, color: "var(--mut)" }}>/ {fmtNum(st?.max_players)}</i>
+                <i style={{ fontStyle: "normal", fontSize: 12.5, color: "var(--mut)" }}>/ {fmtNum(st?.max_players)}</i>
               </b>
               <span className="sub">{players.length ? players.join(", ") : "tidak ada pemain online"}</span>
             </dd>

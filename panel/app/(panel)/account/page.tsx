@@ -12,6 +12,38 @@ import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
 
 type SessionInfo = { ua: string | null; ip: string | null; created_at: string };
+
+/** User-Agent mentah tidak bisa dibaca manusia. Ambil peramban + sistem saja. */
+function deviceLabel(ua: string | null): string {
+  if (!ua) return "Peramban tidak dikenal";
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Chrome\//.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : /curl\//i.test(ua)
+              ? "curl"
+              : "Peramban lain";
+  const os = /Windows/.test(ua)
+    ? "Windows"
+    : /Android/.test(ua)
+      ? "Android"
+      : /iPhone|iPad/.test(ua)
+        ? "iOS"
+        : /Mac OS X/.test(ua)
+          ? "macOS"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "";
+  const headless = /HeadlessChrome/.test(ua) ? " (headless)" : "";
+  return os ? `${browser} di ${os}${headless}` : `${browser}${headless}`;
+}
+
 type AccountPayload = {
   enabled: boolean;
   user: { uid: number; username: string; name: string; role: "owner" | "member"; email: string | null };
@@ -172,9 +204,9 @@ export default function AccountPage() {
                   <li key={`${s.created_at}-${idx}`}>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {s.ua || "Peramban tidak dikenal"}
+                        {deviceLabel(s.ua)}
                       </div>
-                      <small className="mut">
+                      <small className="mut" title={s.ua ?? undefined}>
                         IP: {s.ip || "—"} · Masuk: {new Date(s.created_at).toLocaleString("id-ID")}
                       </small>
                     </div>

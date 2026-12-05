@@ -161,9 +161,15 @@ export function ServerTable({
               <tr key={row.id}>
                 <td data-l="">
                   <b style={{ fontWeight: 600 }}>{row.name}</b>
+                  {/* Baris metadata hanya ditulis kalau agent benar-benar melapor. Server
+                      tak terjangkau dulu mencetak "?" (placeholder loader) + "·" sebelum
+                      pesan galatnya — tiga tanda baca untuk satu keadaan. */}
                   <div className="mut" title={row.error}>
-                    {row.status?.loader ?? "?"} {row.status?.mc_version ?? ""}
-                    {row.error ? ` · ${agentErrorLabel(row.error)}` : ""}
+                    {row.status
+                      ? [row.status.loader, row.status.mc_version, row.error ? agentErrorLabel(row.error) : ""]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : agentErrorLabel(row.error)}
                   </div>
                 </td>
                 <td data-l="Status">

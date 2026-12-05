@@ -130,7 +130,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
                         <label htmlFor={`prop-${item.key}`}>
                           {labelOf(item.key)}
                           {labelOf(item.key) !== item.key ? (
-                            <span className="mut" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 10.5 }}>
+                            <span className="mut" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 11.5 }}>
                               {item.key}
                             </span>
                           ) : null}

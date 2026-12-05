@@ -87,7 +87,7 @@ Server dihentikan, dunia sekarang disimpan sebagai pre-restore-<waktu>.tar.gz, l
       right={
         <>
           {data?.dir ? (
-            <span className="s mono" style={{ fontFamily: "var(--mono)", fontSize: 11 }}>
+            <span className="s mono" style={{ fontFamily: "var(--mono)", fontSize: 11.5 }}>
               {data.dir}
             </span>
           ) : null}

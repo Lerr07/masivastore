@@ -26,8 +26,8 @@ colors:
   night-ink: "#e9eff8"
   night-secondary: "#c8d3e0"
   night-muted: "#9dafc2"
-  night-accent: "#93a9ff"
-  night-indigo-wash: "#1b2440"
+  night-accent: "#a8dd8b"
+  night-indigo-wash: "#182b1c"
   night-alive: "#3ddc9b"
   night-caution: "#dfb268"
   night-fault: "#ff8079"
@@ -183,11 +183,12 @@ semantik dipakai hemat dan selalu disertai kata. Token tinggal di `app/globals.c
 
 ### Primary
 - **Signal Indigo** (`{colors.signal-indigo}`): tombol primer, tautan, seleksi, focus ring, isi
-  meter. Di tema gelap teks aksen menjadi **Night Accent** (`{colors.night-accent}`) supaya tetap
-  AA di atas panel gelap — `--accent-btn` sengaja dipisah dari `--accent` agar tombol primer
-  (putih di atas indigo) tidak ikut berubah.
+  meter. Di tema gelap teks aksen menjadi **Night Accent** (`{colors.night-accent}`) — 11.1:1 di
+  atas panel gelap; nilai terangnya hanya 3.47:1 dan gagal AA. `--accent-btn` sengaja dipisah dari
+  `--accent` agar tombol primer (putih di atas indigo, 5.04:1) tidak ikut berubah.
 - **Indigo Wash** (`{colors.indigo-wash}`): latar nav aktif, focus ring 3px, seleksi teks, kartu
-  wizard terpilih. Versi gelap: `{colors.night-indigo-wash}`.
+  wizard terpilih. Versi gelap: `{colors.night-indigo-wash}` — harus **gelap**; wash terang dipakai
+  ulang di tema gelap membuat teks `--ink` di atasnya 1.06:1, tidak terbaca.
 
 ### Neutral
 - **Cool Paper** (`{colors.cool-paper}`): latar halaman. Gelap: **Night Paper**
@@ -223,7 +224,9 @@ semantik dipakai hemat dan selalu disertai kata. Token tinggal di `app/globals.c
 perhatian lebih, pakai posisi, bobot, atau ukuran — bukan warna baru.
 
 **The Word-Paired Status Rule.** Warna status tidak pernah sendirian: setiap titik hijau/amber/merah
-selalu berdampingan dengan kata keadaannya. Buta warna bukan kasus tepi di panel ini.
+selalu berdampingan dengan kata keadaannya. Buta warna bukan kasus tepi di panel ini. Di tempat yang
+tidak cukup lebar untuk kata (daftar server di sidebar), kata itu ada sebagai `.sr-only` — titik
+`aria-hidden`, teksnya tetap dibaca pembaca layar.
 
 ## Typography
 
@@ -234,8 +237,16 @@ selalu berdampingan dengan kata keadaannya. Buta warna bukan kasus tepi di panel
 **Character:** Satu keluarga sans sistem, tanpa font kustom dan tanpa unduhan jaringan: panel harus
 buka instan di LAN yang mungkin tanpa internet. Karakternya datang dari bobot dan kepadatan, bukan
 dari hurufnya — judul 650 dengan tracking negatif tipis, sel data 13px, label 11.5px. Skala px tetap
-dengan rasio ~1.2: 11.5 / 12.5 / 13 / 13.5 / 18 / 21. Monospace hanya untuk nilai mesin (alamat,
+dengan rasio ~1.2: 11.5 / 12.5 / 13 / 13.5 / 14 / 18 / 21 / 26. Monospace hanya untuk nilai mesin (alamat,
 nama berkas, keluaran konsol) — tidak pernah sebagai kostum "teknis".
+
+Setiap langkah punya satu pekerjaan, dan tidak ada nilai di antaranya: 11.5 = Label (header kolom,
+caption, label nav), 12.5 = teks sekunder padat (metadata baris, tombol, isi panel kecil), 13 = Cell dan
+judul sub-grup, 13.5 = Title panel, 14 = Body/prosa, 18 = Metric, 21 = Display, 26 = Figure (nominal
+uang di `/saldo` dan `/order` — satu-satunya angka yang lebih besar dari Metric karena ia satu-satunya
+isi halaman itu, dan ia `tabular-nums` supaya digitnya tidak menari saat saldo berubah). Nilai 11px
+dan 10.5px yang dulu tumbuh sebagai varian lokal sudah dihapus; yang tersisa hanya 11px untuk glyph
+ikon/centang di dalam kotak (bukan teks yang dibaca sebagai kalimat).
 
 ### Hierarchy
 - **Display** (650, 21px, 1.25, −0.02em): judul halaman di header (`Servers`, `Mods / Plugins`).
@@ -247,6 +258,12 @@ nama berkas, keluaran konsol) — tidak pernah sebagai kostum "teknis".
 - **Mono** (400, 11.5px/1.62): alamat `192.168.1.61:25565`, nama jar, kunci `server.properties`,
   badan log konsol (12px).
 
+Hanya satu peran yang memakai ukuran Body untuk prosa: `.hint` — satu paragraf penjelas di bawah
+kontrol atau tabel (mis. aturan hapus server). Ia dipatok `max-width: 70ch`, `line-height: 1.6`, dan
+`text-wrap: pretty`; sebelumnya ia mewarisi lebar panel penuh dan mencapai 103 karakter per baris,
+di luar batas baca. Keterangan tidak boleh lebih kecil dari data yang dijelaskannya, jadi ukurannya
+tidak diturunkan ke Label.
+
 ### Named Rules
 **The Tabular Rule.** Setiap angka yang berubah (pemain, TPS, CPU, RAM, waktu) memakai
 `tabular-nums` dan kolom yang lebarnya dipatok. Angka yang bergoyang lebar memaksa mata membaca
@@ -254,6 +271,16 @@ ulang baris.
 
 **The No-Webfont Rule.** Tidak ada `@font-face`, tidak ada CDN font. Sistem sans + mono sudah cukup;
 kecepatan muat di LAN adalah bagian dari desain.
+
+**The Dark Compensation Rule.** Teks terang di atas panel gelap terbaca lebih tipis dan bergetar di
+tepi huruf. Karena keluarga hurufnya tidak boleh berubah, kompensasinya hanya dua sumbu: tracking
+`+0.006em` dan satu langkah leading (1.55 → 1.65) pada peran prosa dan label di `body.dark`. Bobot
+tidak dinaikkan — menebalkan huruf justru menambah halo di latar gelap.
+
+**The Balanced Heading Rule.** `.ph h1`, `.ph2 h2`, `.empty b`, `.set-group h3` memakai
+`text-wrap: balance`; `.hint`, `.empty p`, `.login-note`, `.banner` memakai `text-wrap: pretty`.
+Progresif: peramban yang mengabaikannya tetap memakai wrap bawaan.
+
 
 ## Layout
 
@@ -439,6 +466,19 @@ view hanya dijalankan di dalam `prefers-reduced-motion: no-preference`.
   pemain mengikuti sampel status 5s.
 - Hanya angkanya yang ditambal di tempat; tabel dan strip tidak pernah dibangun ulang oleh poller 1s.
 - Tab tersembunyi berhenti polling; fetch pertama tetap jalan walau tab di latar.
+- `/api/provision/status` dipoll 1.5s **hanya saat ada job berjalan**, 20s saat tidak ada — banner
+  ini hidup di setiap halaman panel, jadi interval tetap 1.5s berarti 40 request/menit selamanya.
+- `dbReapStaleJobs()` di route itu hanya jalan kalau job terakhir masih `running` dan sudah lewat 30
+  menit; sebelumnya ia melakukan UPDATE di setiap poll.
+
+## Bundle
+
+- `@supabase/supabase-js` (~241 KB decoded) **tidak boleh** diimpor statis dari halaman mana pun yang
+  tidak memakai OAuth saat mount. `/login` memakainya hanya setelah tombol Google diklik atau login
+  email gagal dan jatuh ke Supabase — keduanya `await import()`. Sebelum perbaikan ini chunk raksasa
+  itu ikut di 8 chunk pertama `/login`; sekarang tidak diunduh sama sekali pada jalur normal.
+- Logo: `logo-480.webp` (62 KB, kotak 236px @2x) untuk kolom merek, `logo-88.png` (20 KB) untuk mark
+  40px. Jangan pakai `logo-560.webp` (100 KB) atau `logo-192.png` (74 KB) di kotak kecil.
 
 ## Detail view
 

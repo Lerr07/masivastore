@@ -13,7 +13,6 @@ import { SummaryStrip } from "@/components/dashboard/SummaryStrip";
 import { Icon } from "@/components/shell/Icon";
 import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
-import { isOn } from "@/lib/format";
 
 export default function DashboardPage() {
   const { rows, error, loading, refresh, role } = useServers();
@@ -21,14 +20,14 @@ export default function DashboardPage() {
 
   const q = query.trim().toLowerCase();
   const filtered = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
-  const alive = rows.filter((r) => isOn(r.status)).length;
 
   return (
     <>
       <div className="ph">
         <div>
           <h1>Dashboard</h1>
-          <p>{loading ? "memuat status server…" : `${rows.length} server · ${alive} hidup`}</p>
+          {/* Strip di bawah sudah memegang angka hidup; subjudul tidak mengulanginya. */}
+          <p>{loading ? "memuat status server…" : `${rows.length} server terdaftar`}</p>
         </div>
         <div className="act">
           <label className="search">

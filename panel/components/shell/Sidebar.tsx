@@ -79,6 +79,9 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
               title={row.error ?? row.name}
             >
               <span className={`dot ${isOn(row.status) ? "on" : row.error ? "bad" : ""}`} aria-hidden="true" />
+              <span className="sr-only">
+                {isOn(row.status) ? "hidup" : row.error ? "tak terjangkau" : "berhenti"}
+              </span>
               <span className="sname">{row.name}</span>
             </Link>
           ))}
@@ -90,9 +93,20 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
         {/* Di ponsel navbar bawah dipakai 5 slot (CTA tengah), jadi Node
             tinggal di bar atas sebagai ikon. Desktop sudah punya di navgroup. */}
         {role === "owner" ? (
-          <Link href="/add" className="iconbtn mob-only" aria-label="Node" title="Node" style={{ textDecoration: "none" }}>
-            <Icon name="agent" />
-          </Link>
+          <>
+            {/* Di ponsel navgroup disembunyikan, jadi pesanan dan saldo masuk
+                harus punya pintu di bar atas — kalau tidak, halaman itu tidak
+                bisa dijangkau sama sekali dari layar sempit. */}
+            <Link href="/orders" className="iconbtn mob-only" aria-label="Pesanan" title="Pesanan" style={{ textDecoration: "none" }}>
+              <Icon name="inbox" />
+            </Link>
+            <Link href="/topups" className="iconbtn mob-only" aria-label="Saldo masuk" title="Saldo masuk" style={{ textDecoration: "none" }}>
+              <Icon name="wallet" />
+            </Link>
+            <Link href="/add" className="iconbtn mob-only" aria-label="Node" title="Node" style={{ textDecoration: "none" }}>
+              <Icon name="agent" />
+            </Link>
+          </>
         ) : null}
         <ThemeToggle />
         <Link href="/account" className="me" style={{ textDecoration: "none", color: "inherit" }}>

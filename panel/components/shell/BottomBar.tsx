@@ -9,12 +9,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./Icon";
 
+// Lima slot di ponsel. Owner memakai Backup dan pesanan lebih sering daripada
+// Mods saat memeriksa malam hari; Mods tetap dijangkau dari detail server.
 const TABS = [
   { href: "/", label: "Dashboard", icon: "dash" },
   { href: "/servers", label: "Servers", icon: "servers" },
   { href: "/new", label: "Buat server", icon: "plus", cta: true },
-  { href: "/mods", label: "Mods", icon: "mods" },
-  { href: "/account", label: "Profile", icon: "user" },
+  { href: "/backups", label: "Backup", icon: "backups" },
+  { href: "/account", label: "Akun", icon: "user" },
 ] as const;
 
 export function BottomBar({ role = "owner" }: { role?: "owner" | "member" }) {

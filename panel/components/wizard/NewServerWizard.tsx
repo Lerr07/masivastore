@@ -10,10 +10,14 @@ import { useRouter } from "next/navigation";
 import { useServers } from "@/components/providers/ServersProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
+import { Icon } from "@/components/shell/Icon";
 import { useFetch } from "@/hooks/useFetch";
 import { usePolling } from "@/hooks/usePolling";
 import { jpost } from "@/lib/api";
 import type { NodeView } from "@/lib/types";
+
+/** Versi yang tampil tanpa bertanya: cukup untuk memilih "terbaru" atau satu langkah di bawahnya. */
+const VERSION_LIMIT = 12;
 
 const SOFTWARE = [
   { id: "fabric", name: "Fabric Optimal", desc: "Fabric + mod performa. Tanpa plugin.", rec: true },
@@ -45,6 +49,8 @@ export function NewServerWizard() {
   const [motd, setMotd] = useState("");
   const [software, setSoftware] = useState<string>("fabric");
   const [mc, setMc] = useState("");
+  const [versionQuery, setVersionQuery] = useState("");
+  const [showAllVersions, setShowAllVersions] = useState(false);
   const [heap, setHeap] = useState(1024);
   // 0 = tanpa batas, 100 = 1 core. Overcommit CPU boleh, RAM tidak.
   const [cpu, setCpu] = useState(100);
@@ -131,6 +137,13 @@ export function NewServerWizard() {
   useEffect(() => {
     if (!mc && versions.data?.versions?.length) setMc(versions.data.versions[0]);
   }, [versions.data, mc]);
+
+  /* Daftar versi penuh bisa 100+ entri. Pilih yang terbaru, atau cari — jangan
+     menyodorkan dinding chip dan menyuruh orang memindainya. */
+  const allVersions = versions.data?.versions ?? [];
+  const vq = versionQuery.trim().toLowerCase();
+  const searched = vq ? allVersions.filter((v) => v.toLowerCase().includes(vq)) : allVersions;
+  const shownVersions = vq || showAllVersions ? searched.slice(0, 60) : allVersions.slice(0, VERSION_LIMIT);
 
   // Selesai / gagal → sekali saja.
   useEffect(() => {
@@ -370,8 +383,18 @@ export function NewServerWizard() {
                 <div>
                   {versions.loading ? <span className="mut">memuat versi…</span> : null}
                   {versions.error ? <span className="mut">{versions.error}</span> : null}
+                  <label className="search" style={{ marginTop: 2, marginBottom: 8 }}>
+                    <Icon name="search" />
+                    <input
+                      type="text"
+                      value={versionQuery}
+                      onChange={(e) => setVersionQuery(e.target.value)}
+                      placeholder="Cari versi, mis. 1.20.4"
+                      aria-label="Cari versi Minecraft"
+                    />
+                  </label>
                   <div className="chips">
-                    {(versions.data?.versions ?? []).map((v, i) => (
+                    {shownVersions.map((v) => (
                       <button
                         key={v}
                         type="button"
@@ -379,12 +402,20 @@ export function NewServerWizard() {
                         onClick={() => setMc(v)}
                       >
                         {v}
-                        {i === 0 ? " · terbaru" : ""}
+                        {v === allVersions[0] ? " · terbaru" : ""}
                       </button>
                     ))}
                   </div>
+                  {allVersions.length > VERSION_LIMIT && !versionQuery.trim() ? (
+                    <button type="button" className="ghost" style={{ marginTop: 8 }} onClick={() => setShowAllVersions((s) => !s)}>
+                      {showAllVersions ? "Ringkas daftar" : `Lihat semua ${allVersions.length} versi`}
+                    </button>
+                  ) : null}
                   <p className="hint" style={{ marginTop: 12 }}>
-                    {versions.data?.versions?.length ?? 0} versi tersedia untuk {software}.
+                    {allVersions.length} versi tersedia untuk {software}.
+                    {shownVersions.length < allVersions.length && !versionQuery.trim()
+                      ? " Yang tampil yang terbaru dulu; versi lama ada di balik “Lihat semua”."
+                      : ""}
                   </p>
                 </div>
               ) : null}

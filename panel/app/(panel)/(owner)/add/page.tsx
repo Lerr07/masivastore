@@ -111,7 +111,7 @@ export default function NodesPage() {
                   {n.capacity ? (
                     <>
                       <br />
-                      <span className="mono" style={{ fontSize: 11 }}>
+                      <span className="mono" style={{ fontSize: 11.5 }}>
                         {n.capacity.cores} core · {n.capacity.mem_mb} MB
                         <br />
                         terjatah {n.capacity.alloc_mem_mb} MB · CPU {n.capacity.alloc_cpu_pct}%
@@ -124,7 +124,7 @@ export default function NodesPage() {
                   ) : n.agentUp ? (
                     <>
                       <br />
-                      <span className="mono" style={{ fontSize: 11 }}>
+                      <span className="mono" style={{ fontSize: 11.5 }}>
                         kapasitas tak terbaca — {n.capacityError ?? "agent lama"}
                       </span>
                     </>

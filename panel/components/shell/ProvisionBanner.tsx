@@ -4,6 +4,7 @@
 // kelihatan di tab mana pun. Datanya dari /api/provision/status (SQLite), bukan
 // dari state halaman — tutup tab, buka lagi, progresnya masih benar.
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePolling } from "@/hooks/usePolling";
 
@@ -22,13 +23,21 @@ const RECENT_MS = 20_000;
 
 export function ProvisionBanner() {
   const router = useRouter();
-  const { data } = usePolling<{ progress: Progress | null }>("/api/provision/status", 1500);
+  // Interval ikut keadaan: 1.5s hanya saat job berjalan. Saat tidak ada job,
+  // 20s cukup untuk menangkap job yang dimulai dari tab lain — sebelumnya banner
+  // ini menembak /api/provision/status 40x/menit selamanya tanpa job apa pun.
+  const [ms, setMs] = useState(20_000);
+  const { data } = usePolling<{ progress: Progress | null }>("/api/provision/status", ms);
   const progress = data?.progress ?? null;
+
+  const running = progress?.status === "running";
+  useEffect(() => {
+    setMs(running ? 1_500 : 20_000);
+  }, [running]);
 
   if (!progress) return null;
 
   const ended = progress.ended_at ? Date.parse(progress.ended_at) : 0;
-  const running = progress.status === "running";
   const recent = !running && ended > 0 && Date.now() - ended < RECENT_MS;
   if (!running && !recent) return null;
 

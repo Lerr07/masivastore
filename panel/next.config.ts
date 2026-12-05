@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   // Sengaja TANPA output:"standalone": deploy memakai `next start` dengan node_modules
   // (lihat deploy/mc-dash-next.service), dan mode standalone justru memperingatkan itu.
   reactStrictMode: true,
+ allowedDevOrigins: ["127.0.0.1", "localhost"],
 };
 
 export default nextConfig;

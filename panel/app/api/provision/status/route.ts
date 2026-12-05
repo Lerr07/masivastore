@@ -15,8 +15,13 @@ export async function GET() {
     return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
   }
 
-  dbReapStaleJobs();
-  const job = dbLatestJob("provision");
+  // Reap hanya saat ada job 'running' — versi lama menjalankan UPDATE setiap poll,
+  // jadi banner yang polling terus menulis ke SQLite tanpa ada job sama sekali.
+  let job = dbLatestJob("provision");
+  if (job?.status === "running" && Date.parse(job.started_at) < Date.now() - 30 * 60 * 1000) {
+    dbReapStaleJobs();
+    job = dbLatestJob("provision");
+  }
 
   if (!job) {
     return NextResponse.json({ progress: null }, { headers: { "Cache-Control": "no-store" } });

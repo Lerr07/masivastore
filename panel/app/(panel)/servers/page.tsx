@@ -8,9 +8,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { useServers } from "@/components/providers/ServersProvider";
 import { useToast } from "@/components/providers/ToastProvider";
+import { DeleteServerDialog } from "@/components/dashboard/DeleteServerDialog";
+import type { DialogChoice } from "@/components/dashboard/DeleteServerDialog";
 import { ServerTable } from "@/components/dashboard/ServerTable";
+import { Icon } from "@/components/shell/Icon";
 import { Panel } from "@/components/ui/Panel";
-import { ErrorBanner } from "@/components/ui/States";
+import { EmptyState, ErrorBanner } from "@/components/ui/States";
 import { isOn } from "@/lib/format";
 import type { ServerRow } from "@/lib/types";
 
@@ -18,28 +21,21 @@ export default function ServersPage() {
   const { rows, error, loading, refresh, role } = useServers();
   const { show } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState<ServerRow | null>(null);
+  const [query, setQuery] = useState("");
 
-  const remove = async (row: ServerRow) => {
+  const slugOf = (row: ServerRow) => (typeof row.status?.slug === "string" ? row.status.slug : "");
+
+  const remove = async (row: ServerRow, choice: DialogChoice) => {
     if (busy) return;
+    setPending(null);
 
-    const leave = window.confirm(
-      `Hapus ${row.name} dari daftar?\n\nAgent di mesin tetap hidup; server Minecraft-nya tidak disentuh.`,
-    );
-    if (!leave) return;
-
-    const slug = typeof row.status?.slug === "string" ? row.status.slug : "";
-    const purge =
-      !!slug &&
-      window.confirm(
-        `Hapus TOTAL server "${row.name}" dari mesin juga?\n\nWorld, folder server, dan unit systemd akan dihapus. Tidak bisa dibatalkan.\n\n` +
-          `OK = hapus total · Batal = hanya lepas dari daftar.`,
-      );
+    const purge = choice === "purge";
+    const slug = slugOf(row);
 
     setBusy(row.id);
     try {
-      const query = purge
-        ? `?purge=1&confirm=${encodeURIComponent(slug)}&keep=0`
-        : "";
+      const query = purge ? `?purge=1&confirm=${encodeURIComponent(slug)}&keep=0` : "";
       const res = await fetch(`/api/servers/${encodeURIComponent(row.id)}${query}`, { method: "DELETE" });
       const json = (await res.json().catch(() => ({ error: "respons bukan JSON" }))) as { error?: string };
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
@@ -54,12 +50,23 @@ export default function ServersPage() {
 
   const alive = rows.filter((r) => isOn(r.status)).length;
 
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? rows.filter((r) => r.name.toLowerCase().includes(q) || (r.host ?? "").toLowerCase().includes(q))
+    : rows;
+
   return (
     <>
       <div className="ph">
         <div>
           <h1>Servers</h1>
-          <p>{loading ? "memuat status server…" : `${rows.length} server · ${alive} hidup`}</p>
+          <p>
+            {loading
+              ? "memuat status server…"
+              : q
+                ? `${shown.length} dari ${rows.length} server cocok`
+                : `${rows.length} server · ${alive} hidup`}
+          </p>
         </div>
         {role === "owner" ? (
           <div className="act">
@@ -75,9 +82,47 @@ export default function ServersPage() {
 
       {error ? <ErrorBanner message={`Status server gagal dimuat: ${error}`} onRetry={refresh} /> : null}
 
-      <Panel title={role === "owner" ? "Semua server" : "Server saya"} sub={busy ? "menghapus…" : undefined}>
-        <ServerTable rows={rows} withDelete={role === "owner"} onDelete={(row) => void remove(row)} />
+      <Panel
+        title={role === "owner" ? "Semua server" : "Server saya"}
+        sub={busy ? "menghapus…" : undefined}
+        right={
+          rows.length > 4 ? (
+            <label className="search">
+              <Icon name="search" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari nama atau mesin…"
+                aria-label="Cari server"
+              />
+            </label>
+          ) : undefined
+        }
+      >
+        {shown.length === 0 && q ? (
+          <EmptyState
+            title="Tidak ada yang cocok"
+            message={`Tidak ada server dengan nama atau mesin yang mengandung “${query.trim()}”.`}
+            action={
+              <button type="button" onClick={() => setQuery("")} style={{ marginTop: 8 }}>
+                Hapus pencarian
+              </button>
+            }
+          />
+        ) : (
+          <ServerTable rows={shown} withDelete={role === "owner"} onDelete={(row) => setPending(row)} />
+        )}
       </Panel>
+
+      {pending ? (
+        <DeleteServerDialog
+          name={pending.name}
+          slug={slugOf(pending)}
+          onClose={() => setPending(null)}
+          onChoose={(choice) => void remove(pending, choice)}
+        />
+      ) : null}
 
       {role === "owner" ? (
         <p className="hint">

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font-size",
+        "value": "16px",
+        "files": [
+          "app/globals.css"
+        ],
+        "createdAt": "2026-12-05T04:19:32.698Z",
+        "reason": "Input login 16px bukan langkah skala: di bawah 16px iOS Safari memperbesar halaman saat field difokuskan. Lantai platform, bukan pilihan desain."
+      }
+    ]
+  }
+}

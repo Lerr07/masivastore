@@ -79,7 +79,7 @@ export default function OrdersPage() {
                   <div className="mut" style={{ fontSize: 11.5 }}>
                     #{o.id} · {o.plan} · {o.loader} {o.mc_version} · pemesan: {o.username ?? `uid ${o.user_id}`}
                   </div>
-                  {o.note ? <div style={{ fontSize: 12 }}>“{o.note}”</div> : null}
+                  {o.note ? <div style={{ fontSize: 12.5 }}>“{o.note}”</div> : null}
                 </div>
                 <div className="btns">
                   <button type="button" className="p" disabled={busy !== null} onClick={() => void act(o, "approve")}>

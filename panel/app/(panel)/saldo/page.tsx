@@ -144,8 +144,8 @@ export default function SaldoPage() {
         <aside className="det-side">
           <Panel title="Saldo aktif">
             <div className="pad">
-              <div style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{rupiah(balance)}</div>
-              <p className="mut" style={{ margin: "6px 0 0", fontSize: 12 }}>
+              <div style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em" }}>{rupiah(balance)}</div>
+              <p className="mut" style={{ margin: "6px 0 0", fontSize: 12.5 }}>
                 Dipakai otomatis saat memesan server.
               </p>
             </div>

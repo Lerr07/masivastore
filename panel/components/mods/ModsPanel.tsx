@@ -338,7 +338,7 @@ export function ModsPanel({ row }: { row: ServerRow }) {
                     <span
                       style={{
                         fontFamily: "var(--mono)",
-                        fontSize: 11,
+                        fontSize: 11.5,
                         color: "var(--mut)",
                         fontVariantNumeric: "tabular-nums",
                       }}

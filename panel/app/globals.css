@@ -9,9 +9,9 @@
   --ink: #12171f;
   --ink-2: #39434f;
   --mut: #5d6a7c;
-  --accent: #7faa5e;
-    --accent-btn: #7faa5e;
-    --accent-soft: #e9f2e5;
+  --accent: #4f7a35;
+  --accent-btn: #4f7a35;
+  --accent-soft: #f2f7ee;
   --ok: #0f7d57;
   --ok-soft: #e6f5ee;
   --warn: #8a5f0b;
@@ -35,9 +35,12 @@ body.dark {
   --ink: #e9eff8;
   --ink-2: #c8d3e0;
   --mut: #9dafc2;
-  --accent: #7faa5e;
-    --accent-btn: #7faa5e;
-    --accent-soft: #e9f2e5;
+  /* Aksen terang: #4f7a35 hanya 3.47:1 di atas panel gelap. Teks/tautan/focus
+     memakai versi terang; tombol primer tetap --accent-btn (putih di atasnya 5.04:1). */
+  --accent: #a8dd8b;
+  --accent-btn: #4f7a35;
+  /* Wash harus gelap: nilai terang yang sama membuat teks --ink di atasnya 1.06:1. */
+  --accent-soft: #182b1c;
   --ok: #3ddc9b;
   --ok-soft: #102b1f;
   --warn: #dfb268;
@@ -73,9 +76,39 @@ code {
   border-radius: 5px;
 }
 .hide { display: none !important; }
-.mut { color: var(--mut); font-size: 12px; }
+.mut { color: var(--mut); font-size: 12.5px; }
 .mono { font-family: var(--mono); font-size: 11.5px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* Peran "hint": satu-satunya prosa di halaman. Sebelumnya tanpa aturan sama
+   sekali, jadi melebar sampai 103 karakter — di luar batas baca. Ukuran tetap
+   Body (14px): keterangan tidak boleh lebih kecil dari data yang dijelaskannya. */
+.hint {
+  margin: 10px 0 0; font-size: 14px; line-height: 1.6; color: var(--mut);
+  max-width: 70ch; text-wrap: pretty;
+}
+
+/* Judul dipenggal seimbang, bukan menyisakan satu kata di baris terakhir.
+   Progresif: peramban yang mengabaikannya tetap memakai wrap bawaan. */
+.ph h1, .ph2 h2, .empty b, .set-group h3 { text-wrap: balance; }
+.empty p, .login-note, .banner { text-wrap: pretty; }
+
+/* Teks terang di atas gelap terbaca lebih tipis dan bergetar di tepi huruf:
+   satu langkah leading lebih longgar + sedikit tracking mengembalikan bobot optis
+   tanpa menebalkan (yang justru menambah halo). Nilai ukuran tetap token yang sama. */
+body.dark .ph p,
+body.dark .hint,
+body.dark .login-note,
+body.dark .empty p,
+body.dark th,
+body.dark .mut,
+body.dark .brand small,
+body.dark .navgroup > .lbl,
+body.dark .me-nm small {
+  letter-spacing: 0.006em;
+}
+body.dark .hint,
+body.dark .empty p,
+body.dark .login-note { line-height: 1.65; }
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
@@ -97,9 +130,9 @@ code {
   display: grid; place-items: center; font-weight: 700; font-size: 12.5px; letter-spacing: -0.02em;
 }
 .brand b { font-size: 13.5px; font-weight: 650; display: block; line-height: 1.25; letter-spacing: -0.01em; }
-.brand small { font-size: 11px; color: var(--mut); font-family: var(--mono); }
+.brand small { font-size: 11.5px; color: var(--mut); font-family: var(--mono); }
 .navgroup { display: flex; flex-direction: column; gap: 1px; }
-.navgroup > .lbl { font-size: 11px; color: var(--mut); padding: 8px 9px 4px; font-weight: 500; }
+.navgroup > .lbl { font-size: 11.5px; color: var(--mut); padding: 8px 9px 4px; font-weight: 500; }
 .side .nav {
   display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
   background: transparent; border: 0; color: var(--ink-2); padding: 7px 9px;
@@ -113,7 +146,7 @@ code {
   stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
 }
 .side .nav .badge {
-  margin-left: auto; font-size: 11px; padding: 0 6px; min-width: 18px; height: 18px;
+  margin-left: auto; font-size: 11.5px; padding: 0 6px; min-width: 18px; height: 18px;
   border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line);
   color: var(--mut); display: grid; place-items: center; font-weight: 600;
 }
@@ -131,13 +164,39 @@ code {
 }
 .side-foot .me { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .me-nm { font-size: 12.5px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.me-nm small { display: block; font-size: 11px; font-weight: 400; color: var(--mut); }
+.me-nm small { display: block; font-size: 11.5px; font-weight: 400; color: var(--mut); }
 main { min-width: 0; padding: 22px 26px 48px; }
 .wrap { max-width: 1260px; }
 
 .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--line-2); flex: 0 0 auto; }
 .dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+/* Teks untuk pembaca layar: titik status tidak boleh jadi satu-satunya pembawa
+   keadaan (Word-Paired Status Rule), dan sidebar tidak cukup lebar untuk kata. */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- dialog (native <dialog>, tanpa pustaka) ---------- */
+dialog.dlg {
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
+  color: var(--ink); padding: 0; width: min(520px, calc(100vw - 32px));
+  box-shadow: var(--shadow);
+}
+dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
+.dlg-body { padding: 20px 22px 6px; }
+.dlg-title { margin: 0 0 6px; font-size: 13.5px; font-weight: 650; letter-spacing: -0.01em; }
+.dlg-body p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+.dlg-body .dlg-name { color: var(--ink); font-weight: 600; }
+.dlg-acts {
+  display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;
+  padding: 16px 22px 20px;
+}
+.dlg-acts button { min-height: 34px; }
+.dlg-note { font-size: 12.5px; color: var(--mut); margin: 12px 0 0; line-height: 1.6; }
+.dlg-body input { width: 100%; margin-top: 10px; }
+@media (pointer: coarse) { .dlg-acts button { min-height: 44px; } }
 
 /* ---------- page header ---------- */
 .ph { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin: 0 0 18px; }
@@ -158,7 +217,7 @@ main { min-width: 0; padding: 22px 26px 48px; }
 .iconbtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; }
 .avatar {
   width: 34px; height: 34px; border-radius: var(--r-sm); display: grid; place-items: center;
-  font-weight: 650; font-size: 12px; color: #fff; background: var(--accent-btn);
+  font-weight: 650; font-size: 12.5px; color: #fff; background: var(--accent-btn);
 }
 
 /* ---------- summary strip ---------- */
@@ -175,7 +234,7 @@ main { min-width: 0; padding: 22px 26px 48px; }
   font-size: 18px; font-weight: 650; letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums; line-height: 1.3;
 }
-.stat b i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--mut); margin-left: 2px; }
+.stat b i { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); margin-left: 2px; }
 .stat .up { color: var(--ok); }
 .stat .down { color: var(--bad); }
 .spark {
@@ -183,7 +242,7 @@ main { min-width: 0; padding: 22px 26px 48px; }
   display: flex; flex-direction: column; justify-content: center; gap: 3px; min-width: 0;
 }
 .spark span {
-  font-size: 11px; color: var(--mut); white-space: nowrap;
+  font-size: 11.5px; color: var(--mut); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
 
@@ -284,7 +343,7 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .tasks li:last-child { border-bottom: 0; }
 .tasks .box {
   width: 16px; height: 16px; border-radius: 5px; border: 1px solid var(--line-2);
-  display: grid; place-items: center; flex: 0 0 auto; font-size: 10px; color: transparent;
+  display: grid; place-items: center; flex: 0 0 auto; font-size: 11px; color: transparent;
 }
 .tasks .box.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 .tasks .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -331,6 +390,21 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .ctrl-bar .btns { display: flex; gap: 8px; }
 .ctrl-bar .btns button { flex: 1 1 0; }
 .ctrl-bar .mut { font-size: 11.5px; }
+/* Keadaan aksi: satu baris miliknya sendiri supaya progres dan kegagalan tidak
+   menumpang di tempat teks status yang tenang. */
+.ctrl-state {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.5;
+}
+.ctrl-state b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.ctrl-state.bad { color: var(--bad); }
+.ctrl-state .spinner {
+  width: 11px; height: 11px; flex: 0 0 auto; border-radius: 99px;
+  border: 2px solid var(--line-2); border-top-color: var(--accent);
+  animation: ctrl-spin 0.8s linear infinite;
+}
+@keyframes ctrl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ctrl-state .spinner { animation: none; } }
 .kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 14px; margin: 0; font-size: 12.5px; }
 .kv dt { color: var(--mut); white-space: nowrap; }
 .kv dd {
@@ -352,7 +426,7 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .res dd b { font-size: 13.5px; font-weight: 650; }
 .res dd .meter { width: 100%; min-width: 120px; margin-top: 2px; }
 .res .sub {
-  font-size: 11px; color: var(--mut); white-space: nowrap;
+  font-size: 11.5px; color: var(--mut); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
 .term {
@@ -365,11 +439,11 @@ input::placeholder { color: var(--mut); opacity: 1; }
 }
 .term-bar b { color: #cfdceb; font-size: 12.5px; font-weight: 650; flex: 0 0 auto; }
 .term-bar .s {
-  color: #6f8398; font: 11px var(--mono); white-space: nowrap;
+  color: #6f8398; font: 11.5px var(--mono); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; min-width: 0;
 }
 .term-bar .term-meta {
-  margin-left: auto; color: #7d93aa; font: 11px var(--mono); white-space: nowrap;
+  margin-left: auto; color: #7d93aa; font: 11.5px var(--mono); white-space: nowrap;
   flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis;
 }
 .term-bar .dot.on { background: #3ddc9b; box-shadow: 0 0 0 3px rgba(61, 220, 155, 0.16); }
@@ -463,12 +537,12 @@ body.dark .skin::after { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .set label { font-size: 11.5px; color: var(--mut); }
 .set input, .set select { width: 100%; }
 .arg-lbl {
-  font-size: 11px; color: var(--mut); margin: 14px 0 6px;
+  font-size: 11.5px; color: var(--mut); margin: 14px 0 6px;
   display: flex; align-items: center; gap: 7px;
 }
 .arg-lbl::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 pre.exec {
-  margin: 0; padding: 9px 11px; font-size: 10.5px; line-height: 1.55;
+  margin: 0; padding: 9px 11px; font-size: 11.5px; line-height: 1.6;
   white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; overflow: visible;
   height: auto; max-height: 220px;
 }
@@ -482,15 +556,15 @@ pre.exec {
   align-items: center; flex-wrap: wrap;
 }
 .tag {
-  font-size: 10.5px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line);
+  font-size: 11.5px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line);
   color: var(--mut); text-transform: lowercase; background: var(--panel-2);
 }
 .tag.on { color: var(--ok); border-color: transparent; background: var(--ok-soft); }
 .set-group h3 {
-  margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--ink);
+  margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--ink);
   display: flex; align-items: center; gap: 7px;
 }
-.set-group h3 span { font-weight: 500; color: var(--mut); font-size: 11px; }
+.set-group h3 span { font-weight: 500; color: var(--mut); font-size: 11.5px; }
 .set-group h3::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .set.dirty label { color: var(--accent); font-weight: 600; }
 textarea.editor {
@@ -512,7 +586,7 @@ textarea.editor {
 .wz-steps li b {
   width: 20px; height: 20px; border-radius: 99px; display: grid; place-items: center;
   background: var(--panel-2); border: 1px solid var(--line);
-  font-size: 11px; font-weight: 600; flex: 0 0 auto;
+  font-size: 11.5px; font-weight: 600; flex: 0 0 auto;
 }
 .wz-steps li.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .wz-steps li.on b { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
@@ -634,7 +708,7 @@ textarea.editor {
     flex: 1 1 0; min-width: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
     padding: 5px 2px; border-radius: var(--r-sm);
-    color: var(--mut); font-size: 11px; font-weight: 500; white-space: nowrap;
+    color: var(--mut); font-size: 11.5px; font-weight: 500; white-space: nowrap;
   }
   .tabbar a.on { color: var(--accent); font-weight: 600; }
   .tabbar svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -646,7 +720,7 @@ textarea.editor {
     background: var(--accent-btn); stroke: #fff; stroke-width: 2.1;
   }
   .tabbar a.cta.on { background: transparent; }
-  .tabbar a.cta span { font-size: 10.5px; }
+  .tabbar a.cta span { font-size: 11.5px; }
   .mob-only { display: grid !important; }
   /* Judul panel + tombol aksi tidak lagi dipaksa satu baris: di 390px
      tombol "Backup sekarang" sebelumnya melewati tepi kartu 14px. */
@@ -732,7 +806,7 @@ textarea.editor {
 }
 .login-logo { width: min(236px, 100%); height: auto; display: block; }
 .login-side-note {
-  margin: 0; font-size: 12px; color: #9db0c6; letter-spacing: 0.01em; text-align: center;
+  margin: 0; font-size: 12.5px; color: #9db0c6; letter-spacing: 0.01em; text-align: center;
 }
 /* Irama vertikal: 12 di dalam kelompok kredensial, 20 sebelum field pertama,
    24 sebelum tombol utama, 14 sebelum catatan kaki. Satu nilai rata = semua
@@ -747,7 +821,7 @@ textarea.editor {
 .login-card .brand b { font-size: 14px; }
 .login-card .brand small { font-size: 11.5px; color: var(--mut); font-family: var(--sans); }
 .login-field { display: flex; flex-direction: column; gap: 6px; }
-.login-field > span, .login-field > label { font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.login-field > span, .login-field > label { font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
 .login-field input { width: 100%; height: 40px; font-size: 16px; }
 /* Satu cincin fokus: outline global. Cincin ganda border+ring+outline terbaca sebagai bug. */
 .login-field input:focus, .login-field input:focus-visible { border-color: var(--line-2); box-shadow: none; }
@@ -790,7 +864,7 @@ textarea.editor {
   margin: 0; background: var(--ok-soft); color: var(--ok); font-size: 12.5px;
   padding: 9px 11px; border-radius: var(--r-sm); line-height: 1.45;
 }
-.login-note { margin: 2px 0 0; font-size: 12px; color: var(--mut); line-height: 1.5; }
+.login-note { margin: 2px 0 0; font-size: 12.5px; color: var(--mut); line-height: 1.6; }
 /* Pemilih mode masuk/daftar: segmented, satu aksen di yang aktif.
    20px ke field pertama menandai "pilih dulu, baru isi". */
 .login-tabs {

@@ -79,7 +79,7 @@ export default function TopupsPage() {
                   <div className="mut" style={{ fontSize: 11.5 }}>
                     #{t.id} · {t.username ?? `uid ${t.user_id}`} · {new Date(t.created_at).toLocaleString("id-ID")}
                   </div>
-                  {t.note ? <div style={{ fontSize: 12 }}>“{t.note}”</div> : null}
+                  {t.note ? <div style={{ fontSize: 12.5 }}>“{t.note}”</div> : null}
                 </div>
                 <div className="btns">
                   <button type="button" className="p" disabled={busy !== null} onClick={() => void act(t, "approve")}>

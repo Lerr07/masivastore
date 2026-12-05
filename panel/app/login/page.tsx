@@ -14,7 +14,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabaseBrowser } from "@/lib/supabase-browser";
+
+// supabase-js (~241 KB decoded) diimpor dinamis, bukan statis: tanpa kunci Supabase
+// atau tanpa klik Google, chunk itu tidak pernah diunduh. Panel login tetap 8 chunk
+// ringan; yang butuh OAuth saja yang membayarnya.
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -80,6 +83,7 @@ export default function LoginPage() {
   }
 
   async function signInGoogle() {
+    const { supabaseBrowser } = await import("@/lib/supabase-browser");
     const supabase = supabaseBrowser();
     if (!supabase) return;
     setGoogleBusy(true);
@@ -162,6 +166,7 @@ export default function LoginPage() {
         return;
       }
       if (res.status === 401 && identifier.includes("@")) {
+        const { supabaseBrowser } = await import("@/lib/supabase-browser");
         const supabase = supabaseBrowser();
         if (supabase) {
           const { data, error } = await supabase.auth.signInWithPassword({
@@ -208,7 +213,7 @@ export default function LoginPage() {
         <aside className="login-side">
           <img
             className="login-logo"
-            src="/brand/logo-560.webp"
+            src="/brand/logo-480.webp"
             alt="MasivaStore — server Minecraft"
             width={560}
             height={560}
@@ -219,7 +224,7 @@ export default function LoginPage() {
 
         <form className="login-body" onSubmit={submit} aria-busy={busy} noValidate>
           <div className="brand">
-            <img src="/brand/logo-192.png" alt="" width={40} height={40} style={{ width: "40px", height: "40px" }} />
+            <img src="/brand/logo-88.png" alt="" width={40} height={40} style={{ width: "40px", height: "40px" }} />
             <div>
               <b>MasivaStore</b>
               <small>{daftar ? "buat akun, kelola servermu" : "masuk untuk mengelola server"}</small>

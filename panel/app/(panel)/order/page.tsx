@@ -145,10 +145,10 @@ export default function OrderPage() {
                         </span>
                       </b>
                     </span>
-                    <span className="mut" style={{ display: "block", fontSize: 12, marginTop: 2 }}>
+                    <span className="mut" style={{ display: "block", fontSize: 12.5, marginTop: 2 }}>
                       {p.heap_mb / 1024} GB RAM · {p.cpu_pct / 100} vCore ({p.cpu_pct}%) · {p.storage_gb} GB NVMe
                     </span>
-                    <span className="mut" style={{ display: "block", fontSize: 12 }}>
+                    <span className="mut" style={{ display: "block", fontSize: 12.5 }}>
                       {p.best}
                     </span>
                   </span>
@@ -222,10 +222,10 @@ export default function OrderPage() {
           {typeof balance === "number" ? (
             <Panel title="Saldo aktif">
               <div className="pad">
-                <div style={{ fontSize: 22, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                <div style={{ fontSize: 26, fontWeight: 700, fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em" }}>
                   {rupiah(balance)}
                 </div>
-                <p className="mut" style={{ margin: "4px 0 0", fontSize: 12 }}>
+                <p className="mut" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
                   Paket dipilih: {selected.name} ({rupiah(selected.price_idr)} /bulan).{" "}
                   <Link href="/saldo">Top-up saldo</Link>
                 </p>
