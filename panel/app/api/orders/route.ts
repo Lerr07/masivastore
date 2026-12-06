@@ -49,7 +49,7 @@ export async function POST(req: Request) {
   }
 
   const loader = String(body.loader ?? "fabric").toLowerCase();
-  if (!["fabric", "paper", "purpur"].includes(loader)) {
+  if (!["fabric", "paper", "purpur", "vanilla", "bedrock"].includes(loader)) {
     return NextResponse.json({ error: "jenis server harus fabric, paper, atau purpur" }, { status: 400 });
   }
 

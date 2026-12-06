@@ -47,6 +47,7 @@ export default function OrderPage() {
   const [name, setName] = useState("");
   const [loader, setLoader] = useState("fabric");
   const [mc, setMc] = useState("");
+  const [showBedrock, setShowBedrock] = useState(false);
 
   // Versi diambil dari panel (/api/provision/versions) supaya klien melihat daftar
   // yang sama dengan wizard — bukan mengetik versi yang mungkin tidak ada.
@@ -177,6 +178,8 @@ export default function OrderPage() {
                   <option value="fabric">Fabric (mod)</option>
                   <option value="paper">Paper (plugin)</option>
                   <option value="purpur">Purpur (plugin, lebih banyak opsi)</option>
+                  <option value="vanilla">Vanilla (tanpa mod/plugin)</option>
+                  <option value="bedrock">Bedrock Dedicated (native, tanpa Java)</option>
                 </select>
               </label>
               <label className="login-field">
