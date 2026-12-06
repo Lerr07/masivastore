@@ -256,31 +256,40 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
     );
   }
   return (
-    <span className="btns" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
-      <input
-        type="text"
-        value={domain}
-        onChange={(e) => setDomain(e.target.value)}
-        placeholder="domain.base"
-        aria-label="Domain node"
-        style={{ width: 110 }}
-      />
-      <input
-        type="text"
-        value={listenText}
-        onChange={(e) => setListenText(e.target.value)}
-        placeholder="listen: 22702, 22703"
-        aria-label="Port listen"
-        style={{ width: 150 }}
-      />
-      <input
-        type="text"
-        value={pubText}
-        onChange={(e) => setPubText(e.target.value)}
-        placeholder="publik: 30064, 30065"
-        aria-label="Port publik"
-        style={{ width: 150 }}
-      />
+    <span className="btns" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "flex-end" }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
+        Domain
+        <input
+          type="text"
+          value={domain}
+          onChange={(e) => setDomain(e.target.value)}
+          placeholder="domain.base"
+          aria-label="Domain node"
+          style={{ width: 110 }}
+        />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
+        Listen port
+        <input
+          type="text"
+          value={listenText}
+          onChange={(e) => setListenText(e.target.value)}
+          placeholder="22702, 22703"
+          aria-label="Port listen"
+          style={{ width: 150 }}
+        />
+      </label>
+      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
+        Public port
+        <input
+          type="text"
+          value={pubText}
+          onChange={(e) => setPubText(e.target.value)}
+          placeholder="30064, 30065"
+          aria-label="Port publik"
+          style={{ width: 150 }}
+        />
+      </label>
       <button type="button" className="p" disabled={busy} onClick={() => void save()}>
         {busy ? "…" : "Simpan"}
       </button>
