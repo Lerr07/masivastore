@@ -3,7 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { authEnabled, requireUser } from "@/lib/auth";
-import { audit, dbAllocPortPair, dbCreateJob, dbRunningJob } from "@/lib/db";
+import { audit, dbAllocPortPair, dbCreateJob, dbReservePortPair, dbRunningJob } from "@/lib/db";
 import { findHost, findServer } from "@/lib/registry";
 import { startProvisionJob } from "@/lib/provision";
 import type { ServerRecord } from "@/lib/types";
@@ -53,13 +53,21 @@ export async function POST(req: Request) {
       );
     }
     target = { id: `host:${ip}`, name: ip, url: host.url, host: ip, token: host.token, domain: host.domain ?? "" };
-    // Port: alokasikan pasangan bebas berikutnya dari node bila payload tak minta.
-    if (!payload.port) {
-      const pair = dbAllocPortPair(ip);
-      if (!pair) return NextResponse.json({ error: "port node penuh" }, { status: 409 });
-      payload.port = pair.port;
-      payload.public_port = pair.public_port;
+    // Port: SELALU dari alokasi node. Wizard mengirim port default 25565 di
+    // payload, dan dulu nilai itu dipakai apa adanya — server lahir di 25565
+    // walau node mengalokasikan 22702→30064, jadi alamat publik yang dibuka
+    // router tidak pernah cocok dengan server. Sekarang port yang diminta hanya
+    // dipakai kalau memang ada di daftar alokasi node.
+    const wantPort = Number(payload.port ?? 0);
+    const pair = (wantPort ? dbReservePortPair(ip, wantPort) : null) ?? dbAllocPortPair(ip);
+    if (!pair) {
+      return NextResponse.json(
+        { error: wantPort ? `port ${wantPort} tidak ada di alokasi node ${ip} dan tidak ada alokasi bebas` : `port node ${ip} penuh` },
+        { status: 409 },
+      );
     }
+    payload.port = pair.port;
+    payload.public_port = pair.public_port;
   } else {
     target = await findServer(String(body.target ?? ""));
     if (!target) return NextResponse.json({ error: "server target tidak terdaftar" }, { status: 404 });

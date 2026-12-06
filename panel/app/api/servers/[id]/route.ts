@@ -6,7 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { AgentError, callAgent } from "@/lib/agent";
-import { audit, dbDeleteServer, dbSetServerDomain } from "@/lib/db";
+import { audit, dbDeleteServer, dbFreePort, dbSetServerDomain } from "@/lib/db";
 import { findServer } from "@/lib/registry";
 import { authEnabled, requireUser } from "@/lib/auth";
 
@@ -76,8 +76,13 @@ export async function DELETE(req: Request, ctx: Ctx) {
     }
   }
 
+  // Bebaskan alokasi port node SEBELUM baris server hilang: tanpa ini port itu
+  // tetap "terpakai" selamanya dan alokasi berikutnya melompat ke port yang
+  // tidak dipakai siapa pun.
+  if (srv.port) dbFreePort(srv.host, srv.port);
+
   dbDeleteServer(id);
-  audit(purge ? "server.purge" : "server.remove", srv.name, "ok", { url: srv.url, keepBackups });
+  audit(purge ? "server.purge" : "server.remove", srv.name, "ok", { url: srv.url, keepBackups, port: srv.port });
 
   return NextResponse.json({ ok: true, purged }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -219,6 +219,11 @@ function migrate(db: Db) {
   // domain: alamat khusus server (mis. play.domainmu.my.id). NULL/kosong = pemain
   // memakai host:port. Port tetap di server.properties — domain hanya label DNS.
   if (!cols.includes("domain")) db.exec("ALTER TABLE servers ADD COLUMN domain TEXT");
+  // port/public_port: alokasi node yang benar-benar dipakai server ini. Tanpa
+  // kolom ini port yang dipakai agent tidak pernah tercatat, sehingga alokasi
+  // node tidak bisa dibebaskan saat server dihapus dan alamat publik salah.
+  if (!cols.includes("port")) db.exec("ALTER TABLE servers ADD COLUMN port INTEGER");
+  if (!cols.includes("public_port")) db.exec("ALTER TABLE servers ADD COLUMN public_port INTEGER");
 
   // Node: domain dasar + daftar port yang ditawarkan wizard (ala Pterodactyl).
   const hostCols = (db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }>).map((c) => c.name);
@@ -260,6 +265,8 @@ type ServerRowDb = {
   created_at: string;
   install_job: number | null;
   domain: string | null;
+  port: number | null;
+  public_port: number | null;
 };
 
 function toServer(row: ServerRowDb): ServerRecord {
@@ -269,7 +276,18 @@ function toServer(row: ServerRowDb): ServerRecord {
   } catch {
     tags = [];
   }
-  return { id: row.id, name: row.name, url: row.url, host: row.host, token: row.token, tags, install_job: row.install_job ?? null, domain: row.domain ?? "" };
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    host: row.host,
+    token: row.token,
+    tags,
+    install_job: row.install_job ?? null,
+    domain: row.domain ?? "",
+    port: row.port ?? undefined,
+    public_port: row.public_port ?? undefined,
+  };
 }
 
 export function dbListServers(): ServerRecord[] {
@@ -284,8 +302,22 @@ export function dbFindServer(id: string): ServerRecord | null {
 
 export function dbInsertServer(srv: ServerRecord): void {
   getDb()
-    .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at, install_job, domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString(), srv.install_job ?? null, srv.domain ?? "");
+    .prepare(
+      "INSERT INTO servers (id, name, url, host, token, tags, created_at, install_job, domain, port, public_port) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(
+      srv.id,
+      srv.name,
+      srv.url,
+      srv.host,
+      srv.token,
+      JSON.stringify(srv.tags ?? []),
+      new Date().toISOString(),
+      srv.install_job ?? null,
+      srv.domain ?? "",
+      srv.port ?? null,
+      srv.public_port ?? null,
+    );
 }
 
 /** Setel domain khusus server (mis. play.domainmu.my.id). Kosong = kembali host:port. */
@@ -296,26 +328,23 @@ export function dbSetServerDomain(id: string, domain: string): void {
 /** Isi url/token/tags saat provisioning selesai; kosongkan penanda installing. */
 export function dbCompleteServer(
   id: string,
-  patch: { url: string; token: string; host: string; tags?: string[] },
+  patch: { url: string; token: string; host: string; tags?: string[]; port?: number; public_port?: number },
 ): boolean {
   const sets = ["url = ?", "token = ?", "host = ?", "install_job = NULL"];
+  const args: Array<string | number | null> = [patch.url, patch.token, patch.host];
   if (patch.tags !== undefined) {
     sets.push("tags = ?");
-    return (
-      Number(
-        getDb()
-          .prepare(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`)
-          .run(patch.url, patch.token, patch.host, JSON.stringify(patch.tags), id).changes,
-      ) > 0
-    );
+    args.push(JSON.stringify(patch.tags));
   }
-  return (
-    Number(
-      getDb()
-        .prepare(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`)
-        .run(patch.url, patch.token, patch.host, id).changes,
-    ) > 0
-  );
+  if (patch.port !== undefined) {
+    sets.push("port = ?");
+    args.push(patch.port);
+  }
+  if (patch.public_port !== undefined) {
+    sets.push("public_port = ?");
+    args.push(patch.public_port);
+  }
+  return Number(getDb().prepare(`UPDATE servers SET ${sets.join(", ")} WHERE id = ?`).run(...args, id).changes) > 0;
 }
 
 export function dbDeleteServer(id: string): boolean {
@@ -389,9 +418,37 @@ export function dbAllocPortPair(host: string): { port: number; public_port: numb
   return null;
 }
 
+/**
+ * Pakai pasangan TERTENTU dari node dan tandai terpakai.
+ * Dipakai saat permintaan menyebut port listen yang memang ada di alokasi node;
+ * port di luar daftar itu ditolak supaya alamat publik tidak menunjuk ke mana
+ * pun yang tidak dibuka router.
+ */
+export function dbReservePortPair(host: string, listen: number): { port: number; public_port: number } | null {
+  const node = dbFindHost(host);
+  if (!node) return null;
+  const pairs = node.port_pairs?.length ? node.port_pairs : (node.ports ?? []).map((p): [number, number] => [p, p]);
+  const found = pairs.find(([a]) => a === listen);
+  if (!found) return null;
+  getDb().prepare("INSERT OR IGNORE INTO node_ports (host, port, public_port, in_use) VALUES (?, ?, ?, 1)").run(host, found[0], found[1]);
+  return { port: found[0], public_port: found[1] };
+}
+
 /** Port listen bebas berikutnya (tanpa pasangan publik). */
 export function dbAllocPort(host: string): number | null {
   return dbAllocPortPair(host)?.port ?? null;
+}
+
+/**
+ * Rekam alokasi port yang benar-benar dipakai server pada node, lalu tandai
+ * pasangannya terpakai. `node_ports` ber-primary-key (host, port), jadi
+ * `INSERT OR REPLACE` dipakai supaya pasangan publik ikut terbarui bila
+ * daftar alokasi node diubah setelah alokasi dibuat.
+ */
+export function dbBindServerPort(host: string, listen: number, pub: number): void {
+  getDb()
+    .prepare("INSERT OR REPLACE INTO node_ports (host, port, public_port, in_use) VALUES (?, ?, ?, 1)")
+    .run(host, listen, pub);
 }
 
 /** Tandai port tidak terpakai lagi (server dihapus). */

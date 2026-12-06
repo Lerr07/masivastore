@@ -56,7 +56,7 @@ export function NewServerWizard() {
   const [cpu, setCpu] = useState(100);
   const [ownerId, setOwnerId] = useState("");
   const [users, setUsers] = useState<Array<{ id: number; username: string; name: string }>>([]);
-  const [port, setPort] = useState(25565);
+  const [port, setPort] = useState(0);
   const [domain, setDomain] = useState("");
   const [maxPlayers, setMaxPlayers] = useState(20);
   const [gamemode, setGamemode] = useState("survival");
@@ -77,10 +77,8 @@ export function NewServerWizard() {
   const [jobId, setJobId] = useState<number | null>(null);
   const navigated = useRef(false);
 
-  // Bedrock (PowerNukkitX) default-nya UDP 19132; Java edition 25565.
-  useEffect(() => {
-    setPort(software === "bedrock" ? 19132 : 25565);
-  }, [software]);
+  // Port dibiarkan 0 = "alokasikan otomatis dari node". Bedrock/Java hanya
+  // mengisi default kalau pengguna benar-benar mengetik nilai port.
 
   // Default ke agent yang benar-benar merespons: agent mati tidak bisa dipakai
   // untuk membaca daftar versi/perfset, dan itu bukan kesalahan pengguna.
@@ -479,7 +477,13 @@ export function NewServerWizard() {
                 <div className="set-grid">
                   <div className="set">
                     <label htmlFor="wz-port">Port</label>
-                    <input id="wz-port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || (software === "bedrock" ? 19132 : 25565))} />
+                    <input
+                      id="wz-port"
+                      type="number"
+                      value={port || ""}
+                      placeholder="otomatis dari node"
+                      onChange={(e) => setPort(Number(e.target.value) || 0)}
+                    />
                   </div>
                   <div className="set">
                     <label htmlFor="wz-domain">Domain (opsional)</label>

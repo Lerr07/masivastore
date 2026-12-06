@@ -21,19 +21,19 @@ export function isStarting(status: AgentStatus | null | undefined): boolean {
   return isOn(status) && status?.ready !== true;
 }
 
-/** Alamat yang diketik pemain ke Minecraft: domain khusus bila ada, lalu host + port. */
+/** Alamat yang diketik pemain ke Minecraft: domain khusus bila ada, lalu host + port publik. */
 export function addrOf(row: ServerRow): string {
+  // Port publik (yang dibuka router/NAT) yang dipakai pemain, bukan port listen
+  // internal node. Urutan: laporan agent → alokasi tersimpan → port listen.
+  const pub = row.status?.public_port ?? row.public_port ?? row.status?.port ?? row.port;
   if (row.domain) {
-    // public_port = port di router/VPS untuk akses publik (beda dari port listen di node).
-    const port = row.status?.public_port ?? row.status?.port;
-    return port && port !== 25565 ? `${row.domain}:${port}` : row.domain;
+    return pub && pub !== 25565 ? `${row.domain}:${pub}` : row.domain;
   }
   const host =
     row.status?.host ??
     row.host ??
     String(row.url ?? "").replace(/^https?:\/\//, "").split(":")[0];
-  const port = row.status?.port;
-  return port ? `${host}:${port}` : host;
+  return pub ? `${host}:${pub}` : host;
 }
 
 export function meterCls(pct: number | null | undefined): "" | "warn" | "bad" {

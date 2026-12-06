@@ -64,6 +64,10 @@ export type ServerRecord = {
   install_job?: number | null;
   /** Alamat khusus (mis. play.domainmu.my.id); kosong = pakai host:port. */
   domain?: string;
+  /** Port listen di node yang dialokasikan untuk server ini. */
+  port?: number;
+  /** Port akses publik (NAT); sama dengan port bila node tanpa pasangan. */
+  public_port?: number;
 };
 
 /** Kapasitas fisik satu node + jatah yang sudah dipakai (dari GET /node agent). */

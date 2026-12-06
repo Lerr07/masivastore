@@ -8,7 +8,7 @@
 // bertahan meski halaman ditutup.
 
 import { callAgent } from "./agent";
-import { audit, dbAllocPort, dbCompleteServer, dbDeleteServer, dbFreePort, dbInsertServer, dbSetServerDomain, dbSetServerOwner, dbUpdateJob } from "./db";
+import { audit, dbBindServerPort, dbCompleteServer, dbDeleteServer, dbFreePort, dbInsertServer, dbSetServerDomain, dbSetServerOwner, dbUpdateJob } from "./db";
 import type { ServerRecord } from "./types";
 
 export type ProvisionResult = {
@@ -51,6 +51,8 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     token: "",
     tags: ["installing"],
     install_job: jobId,
+    port: Number(payload.port ?? 0) || undefined,
+    public_port: Number(payload.public_port ?? 0) || undefined,
   });
   const ownerId = Number(payload.owner_id ?? 0) || 0;
   if (ownerId) dbSetServerOwner(serverId, ownerId);
@@ -87,13 +89,18 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     await poller;
 
     const result = res.result ?? {};
-    const port = result.port ?? Number(payload.port ?? 25565);
+    // Port yang dipakai server = yang benar-benar dipasang agent, BUKAN yang
+    // diminta. Kalau agent menolak port (bentrok) lalu memakai port lain,
+    // argumen yang dikirim tidak boleh dipercaya sebagai alamat server.
+    const usedPort = Number(result.port ?? payload.port ?? 25565);
+    const usedPub = Number(payload.public_port ?? 0) || usedPort;
     // host WAJIB dari URL node yang dipakai wizard, bukan dari agent: agent
     // melaporkan `socket.gethostname()`, nama yang hanya resolve di mesinnya
     // sendiri (127.0.1.1) sehingga panel mendapat fetch failed di mesin lain.
     const host = new URL(target.url).hostname || target.host;
-    // Port dipakai node ini dicatat supaya alokasi berikutnya tidak menabrak.
-    dbAllocPort(host);
+    // Rekam alokasi yang dipakai server supaya alokasi berikutnya tidak
+    // menabrak dan alamat publik panel cocok dengan yang dibuka router.
+    dbBindServerPort(host, usedPort, usedPub);
     // Domain: server punya domain sendiri (dari klien) → pakai itu; kalau kosong,
     // pakai domain dasar node (ala Pterodactyl) bila node punya.
     const clientDomain = String(payload.domain ?? "").trim();
@@ -111,6 +118,8 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
       host,
       token: result.token ?? "",
       tags: [result.software ?? String(payload.software ?? ""), "baru"].filter(Boolean),
+      port: usedPort,
+      public_port: usedPub,
     });
 
     // hosts = registry NODE. Node sudah didaftarkan oleh alur "Pasang agent";
@@ -119,10 +128,10 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     dbUpdateJob(jobId, {
       status: "done",
       pct: 100,
-      phase: `selesai — server hidup di ${host}:${result.port ?? payload.port ?? 25565}`,
-      detail: { serverId, name: String(payload.name ?? "Server"), host, port: result.port, skipped: result.skipped ?? [] },
+      phase: `selesai — server hidup di ${host}:${usedPort} (publik ${usedPub})`,
+      detail: { serverId, name: String(payload.name ?? "Server"), host, port: usedPort, public_port: usedPub, skipped: result.skipped ?? [] },
     });
-    audit("server.provision", String(payload.name ?? "Server"), "ok", { host, port: result.port, serverId });
+    audit("server.provision", String(payload.name ?? "Server"), "ok", { host, port: usedPort, public_port: usedPub, serverId });
   } catch (e) {
     polling = false;
     await poller.catch(() => undefined);
