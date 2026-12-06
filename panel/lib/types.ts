@@ -11,6 +11,8 @@ export type AgentStatus = {
   ready?: boolean; // dunia selesai dimuat (log "Done (")
   host?: string;
   port?: number | string;
+  /** Port akses publik (NAT/port-forward); beda dari port listen bila ada. */
+  public_port?: number;
   players?: Player[];
   max_players?: number;
   tps?: number[];

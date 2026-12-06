@@ -57,6 +57,7 @@ export function NewServerWizard() {
   const [ownerId, setOwnerId] = useState("");
   const [users, setUsers] = useState<Array<{ id: number; username: string; name: string }>>([]);
   const [port, setPort] = useState(25565);
+  const [publicPort, setPublicPort] = useState("");
   const [domain, setDomain] = useState("");
   const [maxPlayers, setMaxPlayers] = useState(20);
   const [gamemode, setGamemode] = useState("survival");
@@ -232,6 +233,7 @@ export function NewServerWizard() {
       cpu_pct: cpu,
       owner_id: ownerId ? Number(ownerId) : undefined,
       port,
+      public_port: publicPort ? Number(publicPort) : undefined,
       domain: domain.trim(),
       max_players: maxPlayers,
       gamemode,
@@ -478,8 +480,12 @@ export function NewServerWizard() {
               {step === 5 ? (
                 <div className="set-grid">
                   <div className="set">
-                    <label htmlFor="wz-port">Port</label>
+                    <label htmlFor="wz-port">Port (listen di node)</label>
                     <input id="wz-port" type="number" value={port} onChange={(e) => setPort(Number(e.target.value) || (software === "bedrock" ? 19132 : 25565))} />
+                  </div>
+                  <div className="set">
+                    <label htmlFor="wz-public-port">Port publik (opsional)</label>
+                    <input id="wz-public-port" type="number" value={publicPort} onChange={(e) => setPublicPort(e.target.value)} placeholder="mis. 30064" />
                   </div>
                   <div className="set">
                     <label htmlFor="wz-domain">Domain (opsional)</label>

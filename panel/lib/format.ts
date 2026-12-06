@@ -24,7 +24,8 @@ export function isStarting(status: AgentStatus | null | undefined): boolean {
 /** Alamat yang diketik pemain ke Minecraft: domain khusus bila ada, lalu host + port. */
 export function addrOf(row: ServerRow): string {
   if (row.domain) {
-    const port = row.status?.port;
+    // public_port = port di router/VPS untuk akses publik (beda dari port listen di node).
+    const port = row.status?.public_port ?? row.status?.port;
     return port && port !== 25565 ? `${row.domain}:${port}` : row.domain;
   }
   const host =
