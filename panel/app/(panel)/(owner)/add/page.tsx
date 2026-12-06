@@ -15,6 +15,7 @@ export default function NodesPage() {
   const [ensuring, setEnsuring] = useState(false);
   const [ensureNote, setEnsureNote] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState<string | null>(null);
+  const [portsOpen, setPortsOpen] = useState<string | null>(null);
 
   const ensure = async () => {
     if (!host.host.trim()) return show("IP/host tujuan wajib", "err");
@@ -65,7 +66,7 @@ export default function NodesPage() {
         </div>
         <div className="act">
           <Link className="btn" href="/new" style={{ textDecoration: "none" }}>
-            ← Buat server
+            Buat server
           </Link>
         </div>
       </div>
@@ -104,9 +105,22 @@ export default function NodesPage() {
                       </span>
                     </span>
                     <span className="node-acts">
-                      <NodePorts n={n} onSaved={reload} />
-                      <NodeDetailToggle open={detailOpen === n.host} onToggle={() => setDetailOpen(detailOpen === n.host ? null : n.host)} />
-                      <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
+                      <NodePortsToggle
+                        open={portsOpen === n.host}
+                        onToggle={() => {
+                          // Satu panel per baris: keduanya menempati slot yang sama.
+                          setPortsOpen(portsOpen === n.host ? null : n.host);
+                          setDetailOpen(null);
+                        }}
+                      />
+                      <NodeDetailToggle
+                        open={detailOpen === n.host}
+                        onToggle={() => {
+                          setDetailOpen(detailOpen === n.host ? null : n.host);
+                          setPortsOpen(null);
+                        }}
+                      />
+                      <Link className="btn ghost node-cta" href="/new" style={{ textDecoration: "none" }}>
                         {n.servers.length === 0 ? "Buat server" : "Tambah server"}
                       </Link>
                       {n.agentUp ? null : (
@@ -124,7 +138,6 @@ export default function NodesPage() {
                       <span className="k">Port</span>{" "}
                       {(n.ports ?? []).length ? (n.ports ?? []).join(", ") : "—"}
                     </span>
-                    <span className="sep" aria-hidden="true">·</span>
                     <span>
                       <span className="k">Server</span>{" "}
                       {n.servers.length === 0
@@ -132,6 +145,7 @@ export default function NodesPage() {
                         : n.servers.map((s) => `${s.name}:${s.port}`).join(", ")}
                     </span>
                   </span>
+                  {portsOpen === n.host ? <NodePorts n={n} onSaved={reload} /> : null}
                   {detailOpen === n.host ? <NodeDetail n={n} onSaved={reload} /> : null}
                 </li>
             ))}
@@ -209,10 +223,18 @@ export default function NodesPage() {
   );
 }
 
+/** Toggle panel domain + pool port node (dipakai wizard untuk server baru). */
+function NodePortsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>
+      {open ? "Tutup port" : "Atur domain & port"}
+    </button>
+  );
+}
+
 /** Domain dasar + daftar port node — dipakai wizard untuk server baru di node ini. */
 function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const { show } = useToast();
-  const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState(n.domain ?? "");
   // Raw string (bukan number[]) supaya input bisa dikosongkan saat mengetik.
   const [listenText, setListenText] = useState((n.ports ?? []).join(", "));
@@ -231,9 +253,10 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
     const pairs: Array<[number, number]> = listen.map((p, i) => [p, pubs[i] ?? p]);
     setBusy(true);
     try {
-      await jpost("/api/hosts", { host: n.host, domain, ports: listen, port_pairs: pairs });
+      /* PATCH, bukan POST: POST /api/hosts mengalokasikan port berikutnya
+         (alloc-port), jadi form ini dulu selalu berakhir "port node penuh". */
+      await jpatch("/api/hosts", { host: n.host, domain, ports: listen, port_pairs: pairs });
       show("domain & port node disimpan");
-      setOpen(false);
       onSaved();
     } catch (e) {
       show(`gagal: ${(e as Error).message}`, "err");
@@ -242,54 +265,44 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
     }
   };
 
-  if (!open) {
-    return (
-      <button type="button" className="btn ghost" onClick={() => setOpen(true)}>
-        {n.domain ? `${n.domain} · ${(n.ports ?? []).join(", ") || "tanpa port"}` : "Atur domain & port"}
-      </button>
-    );
-  }
   return (
-    <span className="btns" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end", alignItems: "flex-end" }}>
-      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
-        Domain
+    <span className="node-detail node-form">
+      <span className="dsec hint">Daftar dipisah koma; public sejajar urutan listen.</span>
+      <span className="dk">Domain</span>
+      <span className="dv">
         <input
           type="text"
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           placeholder="domain.base"
           aria-label="Domain node"
-          style={{ width: 110 }}
         />
-      </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
-        Listen port
+      </span>
+      <span className="dk">Listen port</span>
+      <span className="dv">
         <input
           type="text"
           value={listenText}
           onChange={(e) => setListenText(e.target.value)}
           placeholder="22702, 22703"
           aria-label="Port listen"
-          style={{ width: 150 }}
         />
-      </label>
-      <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11 }}>
-        Public port
+      </span>
+      <span className="dk">Public port</span>
+      <span className="dv">
         <input
           type="text"
           value={pubText}
           onChange={(e) => setPubText(e.target.value)}
           placeholder="30064, 30065"
           aria-label="Port publik"
-          style={{ width: 150 }}
         />
-      </label>
-      <button type="button" className="p" disabled={busy} onClick={() => void save()}>
-        {busy ? "…" : "Simpan"}
-      </button>
-      <button type="button" className="ghost" onClick={() => setOpen(false)}>
-        Batal
-      </button>
+      </span>
+      <span className="dsec btns" style={{ marginTop: 10 }}>
+        <button type="button" className="p" disabled={busy} onClick={() => void save()}>
+          {busy ? "Menyimpan…" : "Simpan"}
+        </button>
+      </span>
     </span>
   );
 }
@@ -351,9 +364,12 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
     if (raw == null) return;
     const nums = raw.split(/[^0-9]+/).map(Number).filter((x) => x > 0 && x <= 65535);
     if (nums.length === 0) return show("port tidak valid", "err");
-    const next: [number, number] = [nums[0], nums[1] ?? nums[0]];
-    const rest = pairs.filter(([l]) => l !== listen);
-    await persist(n.domain ?? "", [...rest, next]);
+    // Ganti listen saja → pertahankan pemetaan publik yang sudah ada, supaya
+    // port eksternal server yang sedang jalan tidak ikut berubah.
+    const next: [number, number] = [nums[0], nums[1] ?? cur?.[1] ?? nums[0]];
+    if (pairs.some(([l], i) => l === next[0] && pairs[i] !== cur)) return show(`port ${next[0]} sudah dipakai`, "err");
+    // map(), bukan filter+append: posisi baris tidak meloncat ke bawah.
+    await persist(n.domain ?? "", pairs.map((p) => (p === cur ? next : p)));
   };
 
   return (
@@ -406,7 +422,7 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
                 <span key={l} className="port-line">
                   <span className="mono">{l}{pub !== l ? ` → ${pub}` : ""}</span>
                   <button type="button" className="btn ghost" disabled={busy} onClick={() => void editPort(l)}>ubah</button>
-                  <button type="button" className="btn ghost" disabled={busy} onClick={() => void delPort(l)}>hapus</button>
+                  <button type="button" className="btn ghost d" disabled={busy} onClick={() => void delPort(l)}>hapus</button>
                 </span>
               ))}
             </span>

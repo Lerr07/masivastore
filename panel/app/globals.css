@@ -289,6 +289,10 @@ button.d { color: var(--bad); }
 button.d:hover { border-color: var(--bad); background: var(--bad-soft); }
 button.ghost { background: transparent; border-color: transparent; color: var(--mut); }
 button.ghost:hover { background: var(--panel-2); color: var(--ink); }
+/* button.ghost (0,1,1) datang setelah button.d (0,1,1) dan menang;
+   tanpa aturan ini "hapus" tampil abu-abu seperti tombol netral. */
+button.ghost.d { color: var(--bad); }
+button.ghost.d:hover { background: var(--bad-soft); color: var(--bad); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 a.btn {
   display: inline-block; font-size: 12.5px; color: var(--ink); background: var(--panel);
@@ -296,6 +300,10 @@ a.btn {
   text-decoration: none; transition: background 0.15s, border-color 0.15s;
 }
 a.btn:hover { background: var(--panel-2); border-color: var(--mut); text-decoration: none; }
+/* .ghost hanya didefinisikan untuk <button>; tanpa ini <a class="btn ghost">
+   tampil berbingkai dan satu baris aksi jadi campur affordance. */
+a.btn.ghost { background: transparent; border-color: transparent; color: var(--mut); }
+a.btn.ghost:hover { background: var(--panel-2); border-color: transparent; color: var(--ink); text-decoration: none; }
 a.btn.p { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; font-weight: 600; }
 a.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
 input, select {
@@ -351,20 +359,23 @@ input::placeholder { color: var(--mut); opacity: 1; }
 
 /* node rows: header (status + identitas + aksi) di atas, meta di bawah */
 .tasks .node-row { flex-direction: column; align-items: stretch; gap: 8px; }
-.node-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* flex-wrap wajib: tanpa itu .node-acts yang tak menyusut memeras .nm sampai 0px
+   di layar sempit, dan identitas node (IP) hilang sama sekali. */
+.node-head { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; row-gap: 8px; }
 .node-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .node-meta {
   display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 26px;
   font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums;
 }
 .node-meta .k { color: var(--ink-2); font-weight: 600; }
-.node-meta .sep { color: var(--line-2); }
 
 /* detail node: grid label → nilai, bukan paragraf */
 .node-detail {
   display: grid; grid-template-columns: auto 1fr; gap: 4px 14px;
   margin: 4px 0 0; padding: 12px 14px;
-  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2);
+  /* border --line-2: dengan --line, panel bersarang di tema gelap hanya berbeda
+     1.06:1 dari kartu dan terbaca sebagai satu blok teks. */
+  border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel-2);
   font-size: 12px; text-align: left;
 }
 .node-detail .dk { color: var(--mut); font-weight: 600; font-size: 11.5px; padding-top: 2px; white-space: nowrap; }
@@ -374,6 +385,23 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .node-detail .ports { display: flex; flex-direction: column; gap: 2px; }
 .node-detail .port-line { display: flex; align-items: center; gap: 6px; }
 .node-detail .port-line .mono { color: var(--ink); }
+.node-form input { width: 100%; max-width: 320px; }
+.node-form .hint { color: var(--mut); font-size: 11.5px; margin-bottom: 2px; }
+/* Input 30px nyaman untuk tetikus, tetapi di layar sentuh jari perlu 40px. */
+@media (pointer: coarse) {
+  .node-form input { min-height: 40px; }
+}
+
+/* Layar sempit: aksi turun ke barisnya sendiri supaya identitas node tidak
+   pernah terpotong. Inden 26px = selebar kotak status + gap, sejajar meta. */
+@media (max-width: 720px) {
+  .node-acts { margin-left: 0; width: 100%; padding-left: 15px; }
+  /* Aksi yang sama sudah ada di kepala halaman dan tab bar bawah; di ponsel
+     tombol ketiga membuat baris aksi pecah dua. */
+  /* a.btn { display:inline-block } lebih spesifik dari .node-cta, jadi selector
+     harus menyebut a.btn juga. */
+  a.btn.node-cta { display: none; }
+}
 
 /* ---------- states ---------- */
 .skel {
