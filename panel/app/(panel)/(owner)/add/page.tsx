@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Panel } from "@/components/ui/Panel";
 import { useFetch } from "@/hooks/useFetch";
 import { useToast } from "@/components/providers/ToastProvider";
-import { jdel, jpost } from "@/lib/api";
+import { jdel, jpatch, jpost } from "@/lib/api";
 import type { NodeView } from "@/lib/types";
 
 export default function NodesPage() {
@@ -113,7 +113,7 @@ export default function NodesPage() {
                   {n.servers.length === 0 ? "Buat server" : "Tambah server"}
                 </Link>
                 <NodePorts n={n} onSaved={reload} />
-                <NodeDetail n={n} />
+                <NodeDetail n={n} onSaved={reload} />
                 {n.agentUp ? null : (
                   <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
                     Hapus
@@ -280,13 +280,60 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   );
 }
 
-/** Detail node: resource, domain, pasangan port listen→publik, daftar server. */
-function NodeDetail({ n }: { n: NodeView }) {
+/** Detail node: resource, domain, pasangan port listen→publik, daftar server.
+ *  Domain & port bisa diubah/hapus langsung di sini (PATCH /api/hosts). */
+function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
+  const { show } = useToast();
   const [open, setOpen] = useState(false);
   const cap = n.capacity;
   const pairs = n.port_pairs?.length
     ? n.port_pairs
     : (n.ports ?? []).map((p): [number, number] => [p, p]);
+
+  const [domain, setDomain] = useState(n.domain ?? "");
+  const [editDomain, setEditDomain] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const persist = async (nextDomain: string, nextPairs: Array<[number, number]>) => {
+    setBusy(true);
+    try {
+      await jpatch("/api/hosts", {
+        host: n.host,
+        domain: nextDomain,
+        ports: nextPairs.map(([l]) => l),
+        port_pairs: nextPairs,
+      });
+      show("node diperbarui");
+      onSaved();
+      return true;
+    } catch (e) {
+      show(`gagal: ${(e as Error).message}`, "err");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveDomain = async () => {
+    if (await persist(domain.trim().toLowerCase(), pairs)) setEditDomain(false);
+  };
+
+  const delPort = async (listen: number) => {
+    if (!window.confirm(`Hapus port ${listen} dari node ${n.host}?`)) return;
+    await persist(n.domain ?? "", pairs.filter(([l]) => l !== listen));
+  };
+
+  const editPort = async (listen: number) => {
+    const cur = pairs.find(([l]) => l === listen);
+    const raw = window.prompt(`Port listen → publik (pisahkan "→" atau spasi) untuk ${listen}:`, cur ? `${cur[0]} → ${cur[1]}` : `${listen}`);
+    if (raw == null) return;
+    const nums = raw.split(/[^0-9]+/).map(Number).filter((x) => x > 0 && x <= 65535);
+    if (nums.length === 0) return show("port tidak valid", "err");
+    const next: [number, number] = [nums[0], nums[1] ?? nums[0]];
+    const rest = pairs.filter(([l]) => l !== listen);
+    await persist(n.domain ?? "", [...rest, next]);
+  };
+
   return (
     <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
       <button type="button" className="btn ghost" onClick={() => setOpen((v) => !v)}>
@@ -305,17 +352,42 @@ function NodeDetail({ n }: { n: NodeView }) {
           ) : (
             <><br />{n.agentUp ? `tak terbaca — ${n.capacityError ?? "agent lama"}` : "agent tak terjangkau"}</>
           )}
-          <br /><b>Domain</b><br />{n.domain || "(belum diset)"}
+
+          <br /><b>Domain</b>
+          {editDomain ? (
+            <span className="btns" style={{ gap: 4, marginTop: 2 }}>
+              <input
+                type="text"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+                placeholder="domain.base"
+                aria-label="Domain node"
+                style={{ width: 140 }}
+              />
+              <button type="button" className="p" disabled={busy} onClick={() => void saveDomain()}>Simpan</button>
+              <button type="button" className="ghost" onClick={() => { setEditDomain(false); setDomain(n.domain ?? ""); }}>Batal</button>
+            </span>
+          ) : (
+            <>
+              <br />{n.domain || "(belum diset)"}
+              <br />
+              <button type="button" className="btn ghost" onClick={() => setEditDomain(true)}>Ubah domain</button>
+            </>
+          )}
+
           <br /><b>Port (listen → publik)</b>
           {pairs.length === 0 ? (
             <><br />—</>
           ) : (
             pairs.map(([l, pub]) => (
               <span key={l}>
-                <br />{l}{pub !== l ? ` → ${pub}` : ""}
+                <br />{l}{pub !== l ? ` → ${pub}` : ""}{" "}
+                <button type="button" className="btn ghost" disabled={busy} onClick={() => void editPort(l)}>ubah</button>{" "}
+                <button type="button" className="btn ghost" disabled={busy} onClick={() => void delPort(l)}>hapus</button>
               </span>
             ))
           )}
+
           <br /><b>Server ({n.servers.length})</b>
           {n.servers.length === 0 ? (
             <><br />—</>

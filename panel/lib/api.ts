@@ -34,6 +34,9 @@ export async function jpost<T>(url: string, body?: unknown): Promise<T> {
   return (await parse(res)) as T;
 }
 
+export const jpatch = <T>(url: string, body?: unknown) =>
+  fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).then(parse) as Promise<T>;
+
 export async function jdel<T>(url: string): Promise<T> {
   return (await parse(await fetch(url, { method: "DELETE" }))) as T;
 }
