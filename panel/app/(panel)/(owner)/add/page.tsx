@@ -108,27 +108,6 @@ export default function NodesPage() {
                 </span>
                 <span className="tm" style={{ textAlign: "right" }}>
                   {n.agentUp ? "agent hidup" : "tak terjangkau"}
-                  {n.capacity ? (
-                    <>
-                      <br />
-                      <span className="mono" style={{ fontSize: 11.5 }}>
-                        {n.capacity.cores} core · {n.capacity.mem_mb} MB
-                        <br />
-                        terjatah {n.capacity.alloc_mem_mb} MB · CPU {n.capacity.alloc_cpu_pct}%
-                        <br />
-                        sisa {n.capacity.free_mem_mb} MB · CPU {n.capacity.free_cpu_pct}%
-                        <br />
-                        disk bebas {n.capacity.disk_gb_free} GB
-                      </span>
-                    </>
-                  ) : n.agentUp ? (
-                    <>
-                      <br />
-                      <span className="mono" style={{ fontSize: 11.5 }}>
-                        kapasitas tak terbaca — {n.capacityError ?? "agent lama"}
-                      </span>
-                    </>
-                  ) : null}
                 </span>
                 <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
                   {n.servers.length === 0 ? "Buat server" : "Tambah server"}
@@ -326,7 +305,7 @@ function NodeDetail({ n }: { n: NodeView }) {
           ) : (
             <><br />{n.agentUp ? `tak terbaca — ${n.capacityError ?? "agent lama"}` : "agent tak terjangkau"}</>
           )}
-          <br /><b>Domain</b><br />{n.domain || "—"}
+          <br /><b>Domain</b><br />{n.domain || "(belum diset)"}
           <br /><b>Port (listen → publik)</b>
           {pairs.length === 0 ? (
             <><br />—</>
