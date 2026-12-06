@@ -1495,7 +1495,9 @@ def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rc
         directory / "server.properties",
         {
             "server-port": str(mc_port),
-            "server-portv6": str(mc_port),
+            # BDS menolak start kalau server-port == server-portv6 (dua bind di
+            # port sama). IPv6 tidak dipakai node, jadi biarkan default 19133.
+            "server-portv6": "19133",
             "transport": "raknet",
             "enable-lan-visibility": "false",
             "motd": str(payload.get("motd") or name),
