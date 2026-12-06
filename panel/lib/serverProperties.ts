@@ -60,6 +60,8 @@ export const PROP_GROUP: Record<string, string> = {
   // Bedrock Dedicated Server (BDS) — kunci server.properties yang khas BDS.
   "allow-list": "Akses",
   "server-portv6": "Jaringan",
+  "transport": "Jaringan",
+  "enable-lan-visibility": "Jaringan",
   "tick-distance": "Jaringan",
 };
 

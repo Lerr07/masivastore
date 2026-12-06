@@ -24,7 +24,7 @@ const SOFTWARE = [
   { id: "paper", name: "Paper", desc: "Ekosistem plugin Bukkit.", rec: false },
   { id: "purpur", name: "Purpur", desc: "Fork Paper, lebih banyak opsi.", rec: false },
   { id: "vanilla", name: "Vanilla", desc: "Tanpa mod/plugin.", rec: false },
-  { id: "bedrock", name: "Bedrock Dedicated", desc: "BDS resmi Mojang — native, tanpa Java, UDP 19132, RCON aktif.", rec: false },
+  { id: "bedrock", name: "Bedrock Dedicated", desc: "BDS resmi Mojang — native, tanpa Java, UDP 19132.", rec: false },
 ] as const;
 
 const NAME_CHIPS = ["Survival World", "Creative Hub", "SMP Server", "Mini Games", "Modded World"];

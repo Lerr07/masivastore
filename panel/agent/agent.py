@@ -190,9 +190,18 @@ def write_props(changes: dict[str, str]) -> None:
 
 
 def read_log(lines: int = 120) -> list[str]:
+    # BDS menulis ke stdout, bukan logs/latest.log seperti Java. Kalau latest.log
+    # tidak ada, baca jurnal unit supaya status/ready/error tetap terisi.
     path = mc_dir() / "logs" / "latest.log"
     if not path.exists():
-        return []
+        try:
+            out = subprocess.run(
+                ["journalctl", "-u", service(), "-n", str(lines), "--no-pager", "-o", "cat"],
+                capture_output=True, text=True, timeout=15,
+            )
+            return [ln.rstrip() for ln in out.stdout.splitlines() if ln.strip()]
+        except (OSError, subprocess.SubprocessError):
+            return []
     try:
         data = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -978,6 +987,9 @@ def properties_payload() -> dict:
 # daftar pemain, dan stop rapi.
 LOCKED_PROPS = {
     "server-port": "port dialokasikan node",
+    "server-portv6": "port dialokasikan node",
+    "transport": "raknet wajib agar dengar di port alokasi node",
+    "enable-lan-visibility": "false wajib, kalau true BDS pindah ke 19132/19133",
     "server-ip": "harus kosong agar dengar semua antarmuka",
     "enable-rcon": "dipakai panel untuk konsol & daftar pemain",
     "rcon.port": "dipakai panel untuk konsol & daftar pemain",
@@ -1472,12 +1484,20 @@ def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[
 
 
 def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rcon_pass: str) -> None:
-    """server.properties BDS — kunci sama dengan Java, ditambah server-portv6."""
+    """server.properties BDS.
+
+    `transport=raknet` + `enable-lan-visibility=false` itu wajib, bukan selera:
+    BDS baru default `nethernet` (WebRTC, bind TCP) dan raknet+lan-visibility
+    memaksa bind ke 19132/19133 — port yang tidak dialokasikan node, jadi server
+    tampak hidup tapi tak pernah dengar di port alokasinya.
+    """
     write_props_to(
         directory / "server.properties",
         {
             "server-port": str(mc_port),
             "server-portv6": str(mc_port),
+            "transport": "raknet",
+            "enable-lan-visibility": "false",
             "motd": str(payload.get("motd") or name),
             "max-players": str(payload.get("max_players") or 20),
             "gamemode": str(payload.get("gamemode") or "survival"),
