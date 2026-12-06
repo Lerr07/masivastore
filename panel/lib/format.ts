@@ -21,8 +21,12 @@ export function isStarting(status: AgentStatus | null | undefined): boolean {
   return isOn(status) && status?.ready !== true;
 }
 
-/** Alamat yang diketik pemain ke Minecraft: host + port server, bukan URL agent. */
+/** Alamat yang diketik pemain ke Minecraft: domain khusus bila ada, lalu host + port. */
 export function addrOf(row: ServerRow): string {
+  if (row.domain) {
+    const port = row.status?.port;
+    return port && port !== 25565 ? `${row.domain}:${port}` : row.domain;
+  }
   const host =
     row.status?.host ??
     row.host ??

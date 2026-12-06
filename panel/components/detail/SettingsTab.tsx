@@ -15,6 +15,7 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useServers } from "@/components/providers/ServersProvider";
 import { PROP_ENUM, PROP_LOCKED, PROP_ORDER, groupOf, labelOf } from "@/lib/serverProperties";
 import type { ServerRow } from "@/lib/types";
 
@@ -33,6 +34,19 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
 
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const { role } = useServers();
+  const [domain, setDomain] = useState(row.domain ?? "");
+  const saveDomain = async () => {
+    setSaving(true);
+    try {
+      await jpost(`/api/servers/${encodeURIComponent(row.id)}`, { domain });
+      show("domain disimpan");
+    } catch (e) {
+      show(`gagal: ${(e as Error).message}`, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // Snapshot dari server: satu-satunya saat form ditimpa.
   const base = useMemo(() => {
@@ -88,6 +102,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
   };
 
   return (
+    <>
     <Panel
       title="Settings dunia"
       sub={fileName}
@@ -180,5 +195,30 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
         </p>
       </div>
     </Panel>
+
+    {role === "owner" ? (
+      <Panel title="Domain" sub="alamat khusus pemain">
+        <div className="pad">
+          <div className="btns">
+            <input
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="play.domainmu.my.id"
+              aria-label="Domain server"
+              style={{ flex: 1 }}
+            />
+            <button className="p" type="button" disabled={saving} onClick={() => void saveDomain()}>
+              {saving ? "Menyimpan…" : "Simpan"}
+            </button>
+          </div>
+          <p className="hint" style={{ margin: "8px 0 0" }}>
+            Kosongkan untuk kembali ke host:port. Arahkan DNS domain ini ke IP server (A record / SRV
+            Minecraft) — panel hanya menyimpan labelnya.
+          </p>
+        </div>
+      </Panel>
+    ) : null}
+  </>
   );
 }

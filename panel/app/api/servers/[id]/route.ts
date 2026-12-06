@@ -6,7 +6,7 @@
 
 import { NextResponse } from "next/server";
 import { AgentError, callAgent } from "@/lib/agent";
-import { audit, dbDeleteServer } from "@/lib/db";
+import { audit, dbDeleteServer, dbSetServerDomain } from "@/lib/db";
 import { findServer } from "@/lib/registry";
 import { authEnabled, requireUser } from "@/lib/auth";
 
@@ -14,6 +14,26 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** PATCH: setel/kosongkan domain khusus server (mis. play.domainmu.my.id). */
+export async function PATCH(req: Request, ctx: Ctx) {
+  const me = await requireUser();
+  if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
+  if (authEnabled() && me.role !== "owner") return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
+
+  const { id } = await ctx.params;
+  const srv = await findServer(id);
+  if (!srv) return NextResponse.json({ error: "server tidak terdaftar" }, { status: 404 });
+
+  const body = (await req.json().catch(() => ({}))) as { domain?: string };
+  const domain = String(body.domain ?? "").trim().toLowerCase();
+  if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+    return NextResponse.json({ error: "domain tidak valid" }, { status: 400 });
+  }
+  dbSetServerDomain(id, domain);
+  audit("server.domain", srv.name, "ok", { domain });
+  return NextResponse.json({ ok: true, domain }, { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function DELETE(req: Request, ctx: Ctx) {
   // Hapus/purge hanya pemilik panel — member tidak boleh menghapus server siapa pun.

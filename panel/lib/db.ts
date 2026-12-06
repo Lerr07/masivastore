@@ -205,6 +205,9 @@ function migrate(db: Db) {
   // install_job: job provisioning yang sedang memasang server ini. NULL = sudah selesai
   // / server terdaftar manual. Dipakai /api/servers untuk menampilkan status "installing".
   if (!cols.includes("install_job")) db.exec("ALTER TABLE servers ADD COLUMN install_job INTEGER");
+  // domain: alamat khusus server (mis. play.domainmu.my.id). NULL/kosong = pemain
+  // memakai host:port. Port tetap di server.properties — domain hanya label DNS.
+  if (!cols.includes("domain")) db.exec("ALTER TABLE servers ADD COLUMN domain TEXT");
 }
 
 function open(): Db {
@@ -236,6 +239,7 @@ type ServerRowDb = {
   tags: string;
   created_at: string;
   install_job: number | null;
+  domain: string | null;
 };
 
 function toServer(row: ServerRowDb): ServerRecord {
@@ -245,7 +249,7 @@ function toServer(row: ServerRowDb): ServerRecord {
   } catch {
     tags = [];
   }
-  return { id: row.id, name: row.name, url: row.url, host: row.host, token: row.token, tags, install_job: row.install_job ?? null };
+  return { id: row.id, name: row.name, url: row.url, host: row.host, token: row.token, tags, install_job: row.install_job ?? null, domain: row.domain ?? "" };
 }
 
 export function dbListServers(): ServerRecord[] {
@@ -260,8 +264,13 @@ export function dbFindServer(id: string): ServerRecord | null {
 
 export function dbInsertServer(srv: ServerRecord): void {
   getDb()
-    .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at, install_job) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString(), srv.install_job ?? null);
+    .prepare("INSERT INTO servers (id, name, url, host, token, tags, created_at, install_job, domain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(srv.id, srv.name, srv.url, srv.host, srv.token, JSON.stringify(srv.tags ?? []), new Date().toISOString(), srv.install_job ?? null, srv.domain ?? "");
+}
+
+/** Setel domain khusus server (mis. play.domainmu.my.id). Kosong = kembali host:port. */
+export function dbSetServerDomain(id: string, domain: string): void {
+  getDb().prepare("UPDATE servers SET domain = ? WHERE id = ?").run(domain.trim(), id);
 }
 
 /** Isi url/token/tags saat provisioning selesai; kosongkan penanda installing. */

@@ -60,6 +60,8 @@ export type ServerRecord = {
   tags?: string[];
   /** Job provisioning yang sedang memasang server ini; NULL = selesai. */
   install_job?: number | null;
+  /** Alamat khusus (mis. play.domainmu.my.id); kosong = pakai host:port. */
+  domain?: string;
 };
 
 export type HostRecord = {
