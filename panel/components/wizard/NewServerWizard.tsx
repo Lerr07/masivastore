@@ -490,7 +490,7 @@ export function NewServerWizard() {
                   <div className="set">
                     <label htmlFor="wz-domain">Domain</label>
                     <input id="wz-domain" type="text" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder={nodeDomain || "domain node (otomatis)"} />
-                    <span className="hint">{domain.trim() ? "dipakai untuk server ini" : nodeDomain ? `ikut node: ${nodeDomain}` : "node belum punya domain — alamat pakai IP:port"}</span>
+                    <small className="hint" style={{ marginTop: 6, display: "block" }}>{domain.trim() ? "dipakai untuk server ini" : nodeDomain ? `ikut node: ${nodeDomain}` : "node belum punya domain — alamat pakai IP:port"}</small>
                   </div>
                   <div className="set">
                     <label htmlFor="wz-max">Maks pemain</label>
