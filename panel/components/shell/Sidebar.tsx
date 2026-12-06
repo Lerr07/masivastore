@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useServers } from "@/components/providers/ServersProvider";
 import { isOn } from "@/lib/format";
 import { Icon } from "./Icon";
@@ -30,13 +31,23 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
   const { rows } = useServers();
 
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
-  // Member hanya melihat dua entri: ringkasan server miliknya, dan daftarnya.
-  // Member: sewa server miliknya sendiri. Owner: pesanan masuk, tanpa halaman sewa.
-  const MEMBER_NAV = ["/", "/servers", "/order", "/saldo", "/account"];
+  // Member juga mengurus mod dan backup server miliknya; API /api/server/[id]
+  // sudah memeriksa grant per server, jadi pintu ini aman dibuka.
+  const MEMBER_NAV = ["/", "/servers", "/mods", "/backups", "/order", "/saldo", "/account"];
   const nav =
     role === "member"
       ? NAV.filter((i) => MEMBER_NAV.includes(i.href))
       : NAV.filter((i) => i.href !== "/order" && i.href !== "/saldo");
+
+  // Drawer ponsel: navigasi lengkap, karena sidebar disembunyikan di bawah 861px.
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
 
   return (
     <aside className="side">
@@ -46,9 +57,23 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
           <b>MasivaStore</b>
           <small>v2.0</small>
         </div>
+        <button
+          type="button"
+          className="iconbtn hamburger"
+          aria-label="Menu"
+          aria-expanded={open}
+          aria-controls="mob-nav"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? (
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          ) : (
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          )}
+        </button>
       </div>
 
-      <div className="navgroup">
+      <div className={open ? "navgroup mob-open" : "navgroup"} id="mob-nav">
         <div className="lbl">Panel</div>
         {nav.map((item) => (
           <Link
@@ -67,7 +92,7 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
         ))}
       </div>
 
-      <div className="navgroup">
+      <div className={open ? "navgroup mob-open" : "navgroup"}>
         <div className="lbl">Server</div>
         <div className="srvlist">
           {rows.map((row) => (
