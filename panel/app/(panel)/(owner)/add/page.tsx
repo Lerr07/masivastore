@@ -108,8 +108,6 @@ export default function NodesPage() {
                 </span>
                 <span className="tm" style={{ textAlign: "right" }}>
                   {n.agentUp ? "agent hidup" : "tak terjangkau"}
-                  <br />
-                  <NodePorts n={n} onSaved={reload} />
                   {n.capacity ? (
                     <>
                       <br />
@@ -135,6 +133,7 @@ export default function NodesPage() {
                 <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
                   {n.servers.length === 0 ? "Buat server" : "Tambah server"}
                 </Link>
+                <NodePorts n={n} onSaved={reload} />
                 {n.agentUp ? null : (
                   <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
                     Hapus
