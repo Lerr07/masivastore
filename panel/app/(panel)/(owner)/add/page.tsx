@@ -216,19 +216,18 @@ export default function NodesPage() {
   );
 }
 
-/** Domain dasar + rentang port node — dipakai wizard untuk server baru di node ini. */
+/** Domain dasar + daftar port node — dipakai wizard untuk server baru di node ini. */
 function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const { show } = useToast();
   const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState(n.domain ?? "");
-  const [from, setFrom] = useState(n.port_from ?? 25565);
-  const [to, setTo] = useState(n.port_to ?? 25665);
+  const [ports, setPorts] = useState<number[]>(n.ports ?? []);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
     try {
-      await jpost("/api/hosts", { host: n.host, domain, port_from: from, port_to: to });
+      await jpost("/api/hosts", { host: n.host, domain, ports });
       show("domain & port node disimpan");
       setOpen(false);
       onSaved();
@@ -242,12 +241,12 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   if (!open) {
     return (
       <button type="button" className="btn ghost" onClick={() => setOpen(true)}>
-        {n.domain ? `${n.domain} · ${n.port_from}-${n.port_to}` : "Atur domain & port"}
+        {n.domain ? `${n.domain} · ${(n.ports ?? []).join(", ") || "tanpa port"}` : "Atur domain & port"}
       </button>
     );
   }
   return (
-    <span className="btns" style={{ gap: 4 }}>
+    <span className="btns" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
       <input
         type="text"
         value={domain}
@@ -257,19 +256,19 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
         style={{ width: 110 }}
       />
       <input
-        type="number"
-        value={from}
-        onChange={(e) => setFrom(Number(e.target.value))}
-        aria-label="Port awal"
-        style={{ width: 64 }}
-      />
-      <span>–</span>
-      <input
-        type="number"
-        value={to}
-        onChange={(e) => setTo(Number(e.target.value))}
-        aria-label="Port akhir"
-        style={{ width: 64 }}
+        type="text"
+        value={ports.join(", ")}
+        onChange={(e) =>
+          setPorts(
+            e.target.value
+              .split(",")
+              .map((s) => Number(s.trim()))
+              .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535),
+          )
+        }
+        placeholder="25565, 25566, 25567"
+        aria-label="Daftar port"
+        style={{ width: 170 }}
       />
       <button type="button" className="p" disabled={busy} onClick={() => void save()}>
         {busy ? "…" : "Simpan"}

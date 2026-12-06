@@ -89,8 +89,7 @@ export async function GET() {
         capacity,
         capacityError,
         domain: h.domain ?? "",
-        port_from: h.port_from ?? 25565,
-        port_to: h.port_to ?? 25665,
+        ports: h.ports ?? [],
         servers: serverStatuses
           .get(h.host)
           ?.map((st) => ({
@@ -109,26 +108,25 @@ export async function GET() {
   );
 }
 
-/** PATCH /api/hosts — setel domain dasar + rentang port node (dipakai wizard). */
+/** PATCH /api/hosts — setel domain dasar + daftar port node (dipakai wizard). */
 export async function PATCH(req: Request) {
   const me = await requireUser();
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   if (me.role !== "owner") return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { host?: string; domain?: string; port_from?: number; port_to?: number };
+  const body = (await req.json().catch(() => ({}))) as { host?: string; domain?: string; ports?: number[] };
   const ip = String(body.host ?? "").trim();
   const domain = String(body.domain ?? "").trim().toLowerCase();
-  const from = Number(body.port_from);
-  const to = Number(body.port_to);
-  if (!ip || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > 65535 || from > to) {
-    return NextResponse.json({ error: "rentang port tidak valid" }, { status: 400 });
-  }
+  const ports = Array.isArray(body.ports)
+    ? [...new Set(body.ports.map(Number).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535))]
+    : [];
+  if (!ip) return NextResponse.json({ error: "host wajib" }, { status: 400 });
   if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
     return NextResponse.json({ error: "domain tidak valid" }, { status: 400 });
   }
-  dbSetHostPorts(ip, domain, from, to);
-  audit("host.ports", ip, "ok", { domain, from, to });
-  return NextResponse.json({ ok: true, domain, port_from: from, port_to: to });
+  dbSetHostPorts(ip, domain, ports);
+  audit("host.ports", ip, "ok", { domain, ports });
+  return NextResponse.json({ ok: true, domain, ports });
 }
 
 /** POST /api/hosts/alloc-port — port bebas berikutnya pada rentang node. */

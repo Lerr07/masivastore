@@ -87,9 +87,8 @@ export type HostRecord = {
   token: string;
   /** Domain dasar node; dipakai sebagai default domain server baru di node ini. */
   domain?: string;
-  /** Rentang port yang ditawarkan wizard untuk server baru di node ini. */
-  port_from?: number;
-  port_to?: number;
+  /** Daftar port yang ditawarkan wizard untuk server baru di node ini. */
+  ports?: number[];
 };
 
 export type NodeView = {
@@ -97,9 +96,8 @@ export type NodeView = {
   agentUp: boolean;
   /** Domain dasar node (default domain server baru di node ini). */
   domain?: string;
-  /** Rentang port yang ditawarkan wizard. */
-  port_from?: number;
-  port_to?: number;
+  /** Daftar port yang ditawarkan wizard. */
+  ports?: number[];
   /** Tidak ada = agent versi lama (belum punya /node) atau gagal baca. */
   capacity?: NodeCapacity;
   capacityError?: string;
