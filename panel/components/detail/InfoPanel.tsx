@@ -4,7 +4,7 @@
 
 import { useServers } from "@/components/providers/ServersProvider";
 import { Panel } from "@/components/ui/Panel";
-import { DASH, fmtNum } from "@/lib/format";
+import { DASH } from "@/lib/format";
 import type { ServerRow } from "@/lib/types";
 import { PLUGIN_LOADERS } from "./DetailTabs";
 
@@ -16,7 +16,6 @@ export function InfoPanel({ row, live }: { row: ServerRow; live: boolean }) {
   const rows: Array<[string, string, boolean?]> = [
     ["Versi", `${st?.loader ?? "?"} ${st?.mc_version ?? ""}`.trim()],
     ["Port", String(st?.port ?? DASH)],
-    ["Maks pemain", fmtNum(st?.max_players as number | undefined)],
     ["World", st?.world_mb ? `${st.world_mb} MB` : DASH],
     [PLUGIN_LOADERS.has(String(st?.loader ?? "").toLowerCase()) ? "Plugin terpasang" : "Mod terpasang",
      String(mods.length)],

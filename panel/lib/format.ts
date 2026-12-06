@@ -11,6 +11,16 @@ export function isOn(status: AgentStatus | null | undefined): boolean {
   return status?.service === "active";
 }
 
+/** Dunia sudah dimuat: service active + log "Done (". active tanpa ready = starting. */
+export function isReady(status: AgentStatus | null | undefined): boolean {
+  return isOn(status) && status?.ready === true;
+}
+
+/** Sudah dinyalakan tapi dunia belum selesai dimuat. */
+export function isStarting(status: AgentStatus | null | undefined): boolean {
+  return isOn(status) && status?.ready !== true;
+}
+
 /** Alamat yang diketik pemain ke Minecraft: host + port server, bukan URL agent. */
 export function addrOf(row: ServerRow): string {
   const host =
@@ -54,14 +64,13 @@ export function ago(input: string | undefined): string {
   return `${Math.round(h / 24)} hari lalu`;
 }
 
-/** Uptime ringkas dari `since` systemd ("Tue 2026-11-24 07:31:41 UTC"). */
+/** Uptime ringkas dari `since` systemd (agent sudah mengirim waktu WIB). */
 export function upSince(value: unknown): string {
   if (!value || value === "n/a") return "";
   const t = Date.parse(
     String(value)
       .replace(/^\w+\s+/, "")
-      .replace(" ", "T")
-      .replace(" UTC", "Z"),
+      .replace(" ", "T"),
   );
   if (Number.isNaN(t)) return String(value);
   const sec = Math.max(0, (Date.now() - t) / 1000);

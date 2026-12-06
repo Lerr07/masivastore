@@ -89,7 +89,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
 
   return (
     <Panel
-      title="Pengaturan dunia"
+      title="Settings dunia"
       sub={fileName}
       right={
         <>

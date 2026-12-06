@@ -12,7 +12,7 @@ import { jpost } from "@/lib/api";
 import { ago } from "@/lib/format";
 import type { BackupItem, ServerRow } from "@/lib/types";
 
-type Payload = { items?: BackupItem[]; dir?: string };
+type Payload = { items?: BackupItem[] };
 
 export function BackupsPanel({ row }: { row: ServerRow }) {
   const base = `/api/server/${encodeURIComponent(row.id)}`;
@@ -86,11 +86,6 @@ Server dihentikan, dunia sekarang disimpan sebagai pre-restore-<waktu>.tar.gz, l
       }
       right={
         <>
-          {data?.dir ? (
-            <span className="s mono" style={{ fontFamily: "var(--mono)", fontSize: 11.5 }}>
-              {data.dir}
-            </span>
-          ) : null}
           <button type="button" className="p" onClick={create} disabled={busy !== null}>
             {busy === "create" ? "Membuat…" : "Backup sekarang"}
           </button>

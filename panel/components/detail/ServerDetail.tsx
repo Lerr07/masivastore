@@ -9,7 +9,7 @@ import { useServers } from "@/components/providers/ServersProvider";
 import { Panel } from "@/components/ui/Panel";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { ErrorBanner } from "@/components/ui/States";
-import { addrOf, isOn } from "@/lib/format";
+import { addrOf, isOn, isStarting } from "@/lib/format";
 import { ActionBar } from "./ActionBar";
 import { BackupsTab } from "./BackupsTab";
 import { ConsolePanel } from "./ConsolePanel";
@@ -19,6 +19,7 @@ import { InfoPanel } from "./InfoPanel";
 import { ModsTab } from "./ModsTab";
 import { PlayersTab } from "./PlayersTab";
 import { ResourceTab } from "./ResourceTab";
+import { SchedulesTab } from "./SchedulesTab";
 import { SettingsTab } from "./SettingsTab";
 import { StatusPanel } from "./StatusPanel";
 import { AccessTab } from "./AccessTab";
@@ -29,13 +30,13 @@ export function ServerDetail() {
   const params = useParams<{ id: string }>();
   const id = decodeURIComponent(String(params?.id ?? ""));
 
-  const { rows, metrics, loading, error, refresh } = useServers();
+  const { rows, metrics, loading, error, refresh, role } = useServers();
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
 
   const rawTab = searchParams.get("tab");
-  const tab: DetailTabKey = isDetailTab(rawTab) ? rawTab : "console";
+  const tab: DetailTabKey = isDetailTab(rawTab) && (rawTab !== "resource" || role === "owner") ? rawTab : "console";
   const setTab = (next: DetailTabKey) => router.replace(`${pathname}?tab=${next}`, { scroll: false });
 
   const row = rows.find((r) => r.id === id);
@@ -105,7 +106,7 @@ export function ServerDetail() {
           <h1>{row.name}</h1>
           <p>
             {row.status?.loader ?? "?"} {row.status?.mc_version ?? ""} · {addrOf(row)} ·{" "}
-            {live ? "running" : "stopped"}
+            {isStarting(row.status) ? "starting" : live ? "running" : "stopped"}
           </p>
         </div>
         <div className="act">
@@ -132,7 +133,7 @@ export function ServerDetail() {
 
       <div className="ptero">
         <div className="ptero-main">
-          <DetailTabs active={tab} onChange={setTab} loader={row.status?.loader} />
+          <DetailTabs active={tab} onChange={setTab} loader={row.status?.loader} role={role} />
 
           {tab === "console" ? (
             <ConsolePanel id={row.id} log={log} running={live} since={typeof row.status?.since === "string" ? row.status.since : undefined} />
@@ -140,7 +141,9 @@ export function ServerDetail() {
             <PlayersTab row={row} running={live} />
           ) : tab === "backups" ? (
             <BackupsTab row={row} />
-          ) : tab === "resource" ? (
+          ) : tab === "schedules" ? (
+            <SchedulesTab row={row} />
+          ) : tab === "resource" && role === "owner" ? (
             <ResourceTab row={row} onChanged={refresh} />
           ) : tab === "version" ? (
             <VersionTab row={row} onChanged={refresh} />

@@ -573,6 +573,21 @@ textarea.editor {
   font: 12px/1.55 var(--mono); resize: vertical; tab-size: 2;
 }
 
+/* ---------- files tab ---------- */
+.fm-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.fm-bar .search { flex: 1 1 170px; min-width: 0; height: 32px; }
+.fm-bar select { height: 32px; font-size: 12.5px; }
+.fm-crumb { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 8px 16px 0; font-size: 12.5px; }
+.fm-crumb button { background: transparent; border: 0; padding: 1px 4px; color: var(--mut); font-size: 12.5px; }
+.fm-crumb button:hover { color: var(--ink); background: transparent; }
+.fm-crumb .sep { color: var(--line-2); }
+.fm-crumb .cur { color: var(--ink); font-weight: 600; }
+.fm-ico { width: 16px; height: 16px; flex: 0 0 auto; stroke: var(--mut); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; margin-right: 6px; }
+.fm-name { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
+.fm-name button { padding: 0; border: 0; background: transparent; font-weight: 600; color: var(--ink); }
+.fm-name button:hover { color: var(--accent); background: transparent; }
+.fm-empty .empty { padding: 26px 20px; }
+
 /* ---------- wizard ---------- */
 .wz-lay { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 20px; align-items: start; }
 .wz-steps {

@@ -1,11 +1,20 @@
 // Status selalu warna + kata (DESIGN.md). Tidak ada titik hijau tanpa label.
-import { isOn, tpsOf } from "@/lib/format";
+import { isOn, isStarting, tpsOf } from "@/lib/format";
 import type { AgentStatus } from "@/lib/types";
 
 export function StatusPill({ status, error }: { status: AgentStatus | null; error?: string }) {
   const on = isOn(status);
   const tps = tpsOf(status);
   const lag = on && tps !== null && tps < 15;
+
+  if (on && isStarting(status)) {
+    return (
+      <span className="st lag" title="service aktif, dunia belum selesai dimuat">
+        <i aria-hidden="true" />
+        starting
+      </span>
+    );
+  }
 
   if (on) {
     return (

@@ -4,7 +4,7 @@
 // Dipakai dua tempat — tab Mods di halaman detail, dan halaman Mods/Plugins
 // tingkat atas. Satu implementasi, bukan dua yang pelan-pelan berbeda.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
 import { PLUGIN_LOADERS } from "@/components/detail/DetailTabs";
@@ -29,12 +29,15 @@ function ModIcon({ hit, size = 28 }: { hit: Hit; size?: number }) {
       </span>
     );
   }
+  // src = URL ikon Modrinth (cdn.modrinth.com) — dilewatkan proxy panel agar
+  // tetap tampil di jaringan yang memblokir CDN tersebut.
+  const src = hit.icon ? `/api/mod-icon?url=${encodeURIComponent(hit.icon)}` : hit.icon;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- host CDN eksternal, panel LAN-first tapi halaman ini memang daring
     <img
       className="mod-ic"
       style={{ width: size, height: size }}
-      src={hit.icon}
+      src={src}
       alt=""
       loading="lazy"
       onError={(e) => {
@@ -139,12 +142,18 @@ export function ModsPanel({ row }: { row: ServerRow }) {
 
   const isInstalled = (slug: string) => jars.some((file) => norm(file).includes(norm(slug)));
 
-  const search = async () => {
-    const q = query.trim();
-    if (!q || searching) return;
+  const shownHits = hits ?? [];
+  const shownJars = jars;
+
+  const search = async (q: string) => {
+    const term = q.trim();
+    if (!term) {
+      setHits(null);
+      return;
+    }
     setSearching(true);
     try {
-      const res = await jpost<SearchPayload>(`${base}/mods`, { op: "search", q });
+      const res = await jpost<SearchPayload>(`${base}/mods`, { op: "search", q: term });
       setHits(res.results ?? []);
     } catch (e) {
       show(`gagal mencari: ${(e as Error).message}`, "err");
@@ -153,6 +162,14 @@ export function ModsPanel({ row }: { row: ServerRow }) {
       setSearching(false);
     }
   };
+
+  // Live search (search-as-you-type) dengan debounce 400ms — tidak perlu tombol Cari.
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  useEffect(() => {
+    const t = setTimeout(() => void searchRef.current(query), 400);
+    return () => clearTimeout(t);
+  }, [query]);
 
   const install = async (slug: string) => {
     setBusy(`install:${slug}`);
@@ -185,32 +202,30 @@ export function ModsPanel({ row }: { row: ServerRow }) {
     <>
       <Panel title="Cari di Modrinth" sub={`untuk ${row.name} — hanya ${modWord} server side`}>
         <div className="pad">
-          <div className="btns">
+          <div className="search" style={{ width: "100%" }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void search();
-              }}
-              placeholder={isPlugin ? "mis. essentials, luckperms, worldedit" : "mis. lithium, ferrite-core, spark"}
+              placeholder={isPlugin ? "Ketik untuk cari: essentials, luckperms, worldedit…" : "Ketik untuk cari: lithium, ferrite-core, spark…"}
               aria-label={`Cari ${modWord} di Modrinth`}
-              style={{ flex: 1 }}
             />
-            <button type="button" className="p" onClick={() => void search()} disabled={searching || !query.trim()}>
-              {searching ? "Mencari…" : "Cari"}
-            </button>
           </div>
+          {searching ? <p className="mut" style={{ margin: "6px 0 0" }}>Mencari…</p> : null}
 
           <div style={{ marginTop: 12 }}>
-            {hits === null ? null : hits.length === 0 ? (
+            {hits === null ? null : shownHits.length === 0 ? (
               <EmptyState
                 title="Tidak ada hasil"
                 message={`Tidak ada ${modWord} server side untuk versi dan loader server ini (${modWord} client side seperti Sodium/Iris tidak ditampilkan). Coba kata kunci lain.`}
               />
             ) : (
               <div style={{ display: "flex", flexDirection: "column" }}>
-                {hits.map((hit) => (
+                {shownHits.map((hit) => (
                   <div className="srvrow" key={hit.slug}>
                     <ModIcon hit={hit} />
                     <div style={{ minWidth: 0, flex: 1 }}>
@@ -317,7 +332,7 @@ export function ModsPanel({ row }: { row: ServerRow }) {
           />
         ) : (
           <ul className="list">
-            {jars.map((file) => {
+            {shownJars.map((file) => {
               const part = modParts(file);
               const slug = slugByFile[file] ?? guessSlug(file);
               const meta = slug ? icons[slug] : undefined;

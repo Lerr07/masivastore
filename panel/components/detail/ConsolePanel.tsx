@@ -188,8 +188,6 @@ export function ConsolePanel({
       <div className="term-bar">
         <span className={running ? "dot on" : "dot"} aria-hidden="true" />
         <b>Minecraft server</b>
-        <span className="s">{running ? "Server berjalan" : "Server berhenti"}</span>
-        <span className="term-meta">{log.length} baris terakhir · auto-refresh 5s</span>
       </div>
 
       <pre className="term-log" ref={preRef} tabIndex={0} aria-label="Log server">
@@ -216,7 +214,6 @@ export function ConsolePanel({
       </pre>
 
       <div className="term-in">
-        <span className="ps">container@minecraft~</span>
         <input
           type="text"
           value={cmd}

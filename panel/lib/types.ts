@@ -8,6 +8,7 @@ export type AgentStatus = {
   slug?: string;
   name?: string;
   service?: string; // "active" | "inactive" | "failed" | "unknown"
+  ready?: boolean; // dunia selesai dimuat (log "Done (")
   host?: string;
   port?: number | string;
   players?: Player[];
@@ -40,6 +41,7 @@ export type AgentStatus = {
 export type Metrics = {
   ts?: number;
   service?: string;
+  ready?: boolean; // dunia selesai dimuat (log "Done (")
   cpu?: number | null;
   mem_used?: number | null;
   mem_limit?: number | null;

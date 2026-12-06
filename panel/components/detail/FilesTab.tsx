@@ -1,9 +1,9 @@
 "use client";
 
-// Tab Berkas: penjelajah folder server + editor teks + unggah + zip.
+// Tab Files: penjelajah folder server + editor teks + unggah + zip.
 // Path selalu relatif terhadap folder server; agent yang menolak path di luar itu.
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
 import { EmptyState, ErrorBanner, SkeletonRows } from "@/components/ui/States";
@@ -14,6 +14,7 @@ import type { ServerRow } from "@/lib/types";
 type Entry = { name: string; dir: boolean; size: number; mtime: string; text: boolean };
 type Payload = { dir?: string; items?: Entry[]; root?: string };
 type FileBody = { path: string; content: string; size?: number };
+type SortKey = "name" | "size" | "mtime";
 
 const MAX_UPLOAD = 128 * 1024 * 1024;
 
@@ -36,6 +37,23 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+function FolderIcon() {
+  return (
+    <svg className="fm-ico" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  );
+}
+
+function FileIcon() {
+  return (
+    <svg className="fm-ico" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6 3h8l4 4v14H6Z" />
+      <path d="M14 3v4h4" />
+    </svg>
+  );
+}
+
 export function FilesTab({ row }: { row: ServerRow }) {
   const base = `/api/server/${encodeURIComponent(row.id)}`;
   const { show } = useToast();
@@ -46,10 +64,26 @@ export function FilesTab({ row }: { row: ServerRow }) {
   const [editor, setEditor] = useState<FileBody | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<SortKey>("name");
+  const [asc, setAsc] = useState(true);
   const uploadRef = useRef<HTMLInputElement | null>(null);
 
-  const items = data?.items ?? [];
   const currentDir = data?.dir ?? dir;
+
+  const items = useMemo(() => {
+    const list = (data?.items ?? []).filter((e) => e.name.toLowerCase().includes(q.toLowerCase()));
+    const dir = (a: Entry, b: Entry) => (a.name > b.name ? 1 : a.name < b.name ? -1 : 0);
+    list.sort((a, b) => {
+      if (a.dir !== b.dir) return a.dir ? -1 : 1; // folder selalu di atas
+      let v = 0;
+      if (sort === "name") v = dir(a, b);
+      else if (sort === "size") v = a.size - b.size;
+      else v = (a.mtime || "").localeCompare(b.mtime || "");
+      return asc ? v : -v;
+    });
+    return list;
+  }, [data, q, sort, asc]);
 
   const openFile = async (path: string) => {
     setBusy("open");
@@ -125,14 +159,32 @@ export function FilesTab({ row }: { row: ServerRow }) {
     setDir(parts.join("/"));
   };
 
+  const crumbs = currentDir ? currentDir.split("/").filter(Boolean) : [];
+  const sortBtn = (key: SortKey, label: string) => (
+    <button
+      type="button"
+      className="ghost"
+      style={{ padding: 0, fontSize: 11.5, color: sort === key ? "var(--ink)" : "var(--mut)", fontWeight: sort === key ? 600 : 500 }}
+      onClick={() => {
+        if (sort === key) setAsc(!asc);
+        else {
+          setSort(key);
+          setAsc(true);
+        }
+      }}
+    >
+      {label}{sort === key ? (asc ? " ↑" : " ↓") : ""}
+    </button>
+  );
+
   return (
     <>
       <Panel
-        title={currentDir ? `Berkas · ${currentDir}` : "Berkas server"}
+        title={currentDir ? `Files · ${currentDir}` : "Files server"}
         sub={`${items.length} entri`}
         right={
           <>
-            <button type="button" onClick={() => uploadRef.current?.click()} disabled={busy !== null}>
+            <button type="button" className="p" onClick={() => uploadRef.current?.click()} disabled={busy !== null}>
               {busy?.startsWith("upload:") ? "Mengunggah…" : "Unggah"}
             </button>
             <button type="button" className="ghost" onClick={goUp} disabled={!currentDir}>
@@ -159,6 +211,51 @@ export function FilesTab({ row }: { row: ServerRow }) {
           </div>
         ) : null}
 
+        {/* Breadcrumb + filter + sort */}
+        <div className="fm-crumb">
+          <button type="button" onClick={() => setDir("")}>server</button>
+          {crumbs.map((c, i) => (
+            <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
+              <span className="sep">/</span>
+              {i === crumbs.length - 1 ? (
+                <span className="cur">{c}</span>
+              ) : (
+                <button type="button" onClick={() => setDir(crumbs.slice(0, i + 1).join("/"))}>{c}</button>
+              )}
+            </span>
+          ))}
+        </div>
+        <div className="fm-bar">
+          <div className="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              placeholder="Cari di folder ini…"
+              aria-label="Cari berkas"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <select
+            aria-label="Urutkan"
+            value={`${sort}:${asc ? "asc" : "desc"}`}
+            onChange={(e) => {
+              const [k, d] = e.target.value.split(":");
+              setSort(k as SortKey);
+              setAsc(d === "asc");
+            }}
+          >
+            <option value="name:asc">Nama A–Z</option>
+            <option value="name:desc">Nama Z–A</option>
+            <option value="size:asc">Ukuran kecil→besar</option>
+            <option value="size:desc">Ukuran besar→kecil</option>
+            <option value="mtime:desc">Terbaru diubah</option>
+            <option value="mtime:asc">Terlama diubah</option>
+          </select>
+        </div>
+
         <div className="tw">
           <table className="ct">
             <colgroup>
@@ -169,9 +266,9 @@ export function FilesTab({ row }: { row: ServerRow }) {
             </colgroup>
             <thead>
               <tr>
-                <th>Nama</th>
-                <th className="num">Ukuran</th>
-                <th>Diubah</th>
+                <th>{sortBtn("name", "Nama")}</th>
+                <th className="num">{sortBtn("size", "Ukuran")}</th>
+                <th>{sortBtn("mtime", "Diubah")}</th>
                 <th />
               </tr>
             </thead>
@@ -179,9 +276,13 @@ export function FilesTab({ row }: { row: ServerRow }) {
               {loading && items.length === 0 ? <SkeletonRows rows={4} cols={4} /> : null}
 
               {!loading && !error && items.length === 0 ? (
-                <tr className="tbl-empty">
+                <tr className="tbl-empty fm-empty">
                   <td colSpan={4} style={{ padding: 0 }}>
-                    <EmptyState title="Folder kosong" message="Tidak ada berkas di folder ini. Pakai Unggah untuk menambah." />
+                    {q ? (
+                      <EmptyState title="Tidak cocok" message={`Tidak ada entri yang cocok dengan “${q}”. Coba kata lain.`} />
+                    ) : (
+                      <EmptyState title="Folder kosong" message="Tidak ada files di folder ini. Pakai Unggah untuk menambah." />
+                    )}
                   </td>
                 </tr>
               ) : null}
@@ -191,18 +292,16 @@ export function FilesTab({ row }: { row: ServerRow }) {
                 return (
                   <tr key={full}>
                     <td data-l="Nama">
-                      {entry.dir ? (
-                        <button
-                          type="button"
-                          className="ghost"
-                          style={{ padding: 0, fontWeight: 600 }}
-                          onClick={() => setDir(full)}
-                        >
-                          {entry.name}/
-                        </button>
-                      ) : (
-                        <span style={{ fontWeight: 600 }}>{entry.name}</span>
-                      )}
+                      <span className="fm-name">
+                        {entry.dir ? <FolderIcon /> : <FileIcon />}
+                        {entry.dir ? (
+                          <button type="button" onClick={() => setDir(full)}>
+                            {entry.name}/
+                          </button>
+                        ) : (
+                          <span style={{ fontWeight: 600 }}>{entry.name}</span>
+                        )}
+                      </span>
                     </td>
                     <td className="num" data-l="Ukuran">
                       {entry.dir ? "—" : fmtSize(entry.size)}

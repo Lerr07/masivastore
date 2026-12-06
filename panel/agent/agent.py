@@ -24,6 +24,7 @@ import sys
 import tarfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 import urllib.parse
 import urllib.request
 import zipfile
@@ -131,7 +132,13 @@ def svc_active() -> str:
 
 def svc_since() -> str:
     _, out = run(["systemctl", "show", "-p", "ActiveEnterTimestamp", "--value", service()], timeout=8)
-    return out.strip()
+    raw = out.strip()
+    # Panel menampilkan waktu lokal klien; agent kirim UTC, format WIB (GMT+7).
+    try:
+        dt = datetime.strptime(raw, "%a %Y-%m-%d %H:%M:%S %Z").replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=7))).strftime("%a %Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return raw
 
 
 def svc_pid(name: str | None = None) -> int | None:
@@ -262,6 +269,11 @@ def read_log(lines: int = 120) -> list[str]:
     except OSError:
         return []
     return [line.rstrip() for line in data[-lines:]]
+
+
+def world_ready() -> bool:
+    """Dunia selesai dimuat = log memuat 'Done ('. Sebelum itu service active tapi masih starting."""
+    return any(re.search(r'Done \([0-9]', ln) for ln in read_log())
 
 
 def proc_stats(pid: int | None) -> tuple[float | None, int | None]:
@@ -543,6 +555,7 @@ def sample() -> dict:
         "slug": conf("SLUG", mc_dir().name),
         "name": conf("MC_NAME", socket.gethostname()),
         "service": svc_active(),
+        "ready": world_ready(),
         "host": socket.gethostname(),
         "port": int(props.get("server-port", conf("MC_PORT", "25565")) or 25565),
         "players": players,
@@ -580,6 +593,7 @@ def metrics() -> dict:
     return {
         "ts": round(time.time(), 3),
         "service": svc_active(),
+        "ready": world_ready(),
         "cpu": cpu,
         "mem_used": mem_used,
         "mem_limit": mem_limit,
@@ -719,7 +733,7 @@ def backups_list() -> dict:
             "mtime": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(stat.st_mtime)),
         })
     items.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"items": items, "dir": str(folder)}
+    return {"items": items}
 
 
 def backup_worlds(name: str | None = None) -> dict:
@@ -798,7 +812,9 @@ def modrinth_search(query: str, limit: int, offset: int) -> dict:
     if loader() == "bedrock":
         raise ValueError("PowerNukkitX tidak ada di katalog Modrinth — unggah .jar plugin lewat tab Berkas")
     project_type = "plugin" if loader() in PLUGIN_LOADERS else "mod"
-    facets = [[f"project_type:{project_type}"]]
+    # server_side:required|optional → hanya mod/plugin yang jalan di server (client-only
+    # seperti Iris/Sodium tersaring di sisi Modrinth, bukan sisa di daftar).
+    facets = [[f"project_type:{project_type}"], ["server_side:required", "server_side:optional"]]
     if loader() == "fabric":
         facets.append(["categories:fabric"])
     url = "https://api.modrinth.com/v2/search?" + urllib.parse.urlencode({
@@ -809,12 +825,14 @@ def modrinth_search(query: str, limit: int, offset: int) -> dict:
         "facets": json.dumps(facets),
     })
     data = http_json(url)
+    # Ikon via proxy panel: CDN Modrinth diblokir sebagian jaringan, jadi browser
+    # klien sering gagal memuat gambar langsung (panel di balik NAT/ISP yang sama).
     hits = [{
         "slug": hit.get("slug"),
         "title": hit.get("title"),
         "description": hit.get("description"),
         "downloads": hit.get("downloads"),
-        "icon": hit.get("icon_url"),
+        "icon": hit.get("icon_url") or "",
     } for hit in data.get("hits", [])]
     return {"results": hits, "more": offset + limit < (data.get("total_hits") or 0)}
 
@@ -874,6 +892,136 @@ def mods_delete(name: str) -> dict:
     index.pop(name, None)
     mods_index_save(index)
     return {"output": f"dihapus {name}"}
+
+
+# ---------------------------------------------------------------- schedules
+
+def schedules_file() -> Path:
+    return mc_dir() / "schedules.json"
+
+
+def schedules_list() -> dict:
+    try:
+        data = json.loads(schedules_file().read_text())
+        items = data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        items = []
+    return {"schedules": items}
+
+
+def schedules_save(body: dict) -> dict:
+    """Buat/sunting jadwal: backup | restart | command. Disimpan di schedules.json,
+    dijalankan penjadwal internal agent (lihat scheduler_loop)."""
+    action_name = str(body.get("action") or "").strip()
+    if action_name not in {"backup", "restart", "command"}:
+        raise ValueError("aksi harus backup, restart, atau command")
+    cron = str(body.get("cron") or "").strip()
+    if len(cron.split()) != 5:
+        raise ValueError("cron harus 5 bagian (menit jam hari-bulan hari-minggu)")
+    name = str(body.get("name") or "").strip() or f"{action_name}-{int(time.time())}"
+    item = {"name": name, "action": action_name, "cron": cron}
+    if action_name == "command":
+        item["arg"] = str(body.get("arg") or "").strip()
+        if not item["arg"]:
+            raise ValueError("perintah wajib diisi")
+    try:
+        data = json.loads(schedules_file().read_text())
+        items = data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        items = []
+    items = [s for s in items if str(s.get("name")) != name]
+    items.append(item)
+    schedules_file().write_text(json.dumps(items, indent=2))
+    return {"output": f"jadwal {name} disimpan", "result": item}
+
+
+def _cron_field_match(part: str, value: int, lo: int, hi: int) -> bool:
+    for chunk in part.split(","):
+        if chunk == "*":
+            return True
+        if chunk.startswith("*/"):
+            try:
+                n = int(chunk[2:])
+                if n > 0 and (value - lo) % n == 0:
+                    return True
+            except ValueError:
+                pass
+            continue
+        if "-" in chunk:
+            try:
+                a, b = chunk.split("-", 1)
+                if int(a) <= value <= int(b):
+                    return True
+            except ValueError:
+                pass
+            continue
+        try:
+            if int(chunk) == value:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def cron_matches(expr: str, dt: datetime) -> bool:
+    """Cron 5 bagian: menit jam hari-bulan hari-minggu (0/7 = Minggu)."""
+    parts = expr.split()
+    if len(parts) != 5:
+        return False
+    minute, hour, dom, mon, dow = parts
+    return (
+        _cron_field_match(minute, dt.minute, 0, 59)
+        and _cron_field_match(hour, dt.hour, 0, 23)
+        and _cron_field_match(dom, dt.day, 1, 31)
+        and _cron_field_match(mon, dt.month, 1, 12)
+        and _cron_field_match(dow, (dt.weekday() + 1) % 7, 0, 7)
+    )
+
+
+def run_schedule(item: dict) -> None:
+    kind = item.get("action")
+    if kind == "backup":
+        backup_worlds()
+    elif kind == "restart":
+        run(["systemctl", "restart", service()], timeout=180)
+    elif kind == "command":
+        if rcon_enabled():
+            rcon(str(item.get("arg") or ""))
+
+
+def scheduler_loop() -> None:
+    """Penjadwal internal: cek tiap menit, jalankan jadwal yang cocok."""
+    last_minute = ""
+    while True:
+        now = datetime.now()
+        stamp = now.strftime("%Y-%m-%d %H:%M")
+        if stamp != last_minute:
+            last_minute = stamp
+            try:
+                data = json.loads(schedules_file().read_text())
+                items = data if isinstance(data, list) else []
+            except (OSError, ValueError):
+                items = []
+            for item in items:
+                if cron_matches(str(item.get("cron") or ""), now):
+                    try:
+                        run_schedule(item)
+                    except Exception as exc:  # noqa: BLE001 - jadwal gagal ≠ agent mati
+                        print(f"schedule {item.get('name')} gagal: {exc}", file=sys.stderr, flush=True)
+        time.sleep(20)
+
+
+def schedules_delete(name: str) -> dict:
+    try:
+        data = json.loads(schedules_file().read_text())
+        items = data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        items = []
+    kept = [s for s in items if str(s.get("name")) != name]
+    if len(kept) == len(items):
+        raise ValueError("jadwal tidak ada")
+    schedules_file().write_text(json.dumps(kept, indent=2))
+    return {"output": f"jadwal {name} dihapus"}
 
 
 # ---------------------------------------------------------------- properti & resource
@@ -1608,6 +1756,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, properties_payload())
             elif path == "/resources":
                 self._send(200, resources_payload())
+            elif path == "/schedules":
+                self._send(200, schedules_list())
             elif path == "/versions":
                 self._send(200, versions_payload())
             elif path == "/provision/status":
@@ -1692,6 +1842,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, mods_install(str(body.get("slug") or "")))
                 elif op == "delete":
                     self._send(200, mods_delete(str(body.get("name") or "")))
+                elif op == "schedule_delete":
+                    self._send(200, schedules_delete(str(body.get("name") or "")))
                 else:
                     self._send(400, {"error": f"op mods tidak dikenal: {op}"})
             elif path == "/properties":
@@ -1701,6 +1853,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, properties_save(changes))
             elif path == "/resources":
                 self._send(200, resources_save(body))
+            elif path == "/schedules":
+                op = str(body.get("op") or "")
+                if op == "delete":
+                    self._send(200, schedules_delete(str(body.get("name") or "")))
+                elif op == "save":
+                    self._send(200, schedules_save(body))
+                else:
+                    self._send(400, {"error": f"op schedules tidak dikenal: {op}"})
             elif path == "/version":
                 self._send(200, version_change(body))
             elif path == "/purge":
@@ -1732,6 +1892,8 @@ def main() -> int:
     # supaya tak ada jalan masuk kedua dari internet; panel memanggilnya lewat
     # relai node :8090. Node sendiri tetap 0.0.0.0 karena satu-satunya pintu.
     httpd = ThreadingHTTPServer((conf("HOST", "0.0.0.0"), port), Handler)
+    # Penjadwal internal (backup/restart/perintah otomatis) hidup selama agent jalan.
+    threading.Thread(target=scheduler_loop, daemon=True).start()
     print(f"mc-agent {conf('MC_NAME', socket.gethostname())} listening on :{port} (dir {mc_dir()})", flush=True)
     try:
         httpd.serve_forever()

@@ -8,9 +8,10 @@ export const DETAIL_TABS = [
   { key: "players", label: "Pemain" },
   { key: "mods", label: "Mods" }, // label di-render dinamis: "Plugins" untuk paper/purpur
   { key: "backups", label: "Backup" },
-  { key: "resource", label: "Resource" },
-  { key: "settings", label: "Pengaturan" },
-  { key: "files", label: "Berkas" },
+  { key: "schedules", label: "Schedules" }, // jadwal backup/restore terjadwal
+  { key: "resource", label: "Resource" }, // hanya owner: disaring DetailTabs + route API
+  { key: "settings", label: "Settings" },
+  { key: "files", label: "Files" },
   { key: "version", label: "Versi" },
   { key: "access", label: "Akses" },
   { key: "help", label: "Bantuan" },
@@ -28,14 +29,18 @@ export function DetailTabs({
   active,
   onChange,
   loader,
+  role = "owner",
 }: {
   active: DetailTabKey;
   onChange: (key: DetailTabKey) => void;
   loader?: string;
+  role?: "owner" | "member";
 }) {
+  // Tab Resource (jatah RAM/CPU) hanya untuk pemilik panel.
+  const tabs = DETAIL_TABS.filter((t) => t.key !== "resource" || role === "owner");
   return (
     <div className="tabs" role="tablist" aria-label="Tab server">
-      {DETAIL_TABS.map((tab) => (
+      {tabs.map((tab) => (
         <button
           key={tab.key}
           type="button"

@@ -20,6 +20,7 @@ const TIMEOUT_MS: Record<string, number> = {
   status: 30_000,
   mods: 30_000,
   backups: 30_000,
+  schedules: 30_000,
   // restore menghentikan layanan, snapshot, ekstrak, lalu start: bisa menit-an.
   restore: 620_000,
   versions: 30_000,
@@ -65,6 +66,10 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const { id, path } = await ctx.params;
   if (!canAccess(me, id, "view")) return NextResponse.json({ error: "tidak punya akses ke server ini" }, { status: 403 });
+  // Resource (jatah RAM/CPU) hanya untuk pemilik panel — penyewa tak boleh membacanya.
+  if (path[0] === "resources" && me.role !== "owner") {
+    return NextResponse.json({ error: "jatah RAM/CPU hanya untuk pemilik panel" }, { status: 403 });
+  }
   const url = new URL(req.url);
 
   try {
