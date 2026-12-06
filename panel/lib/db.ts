@@ -269,7 +269,13 @@ type ServerRowDb = {
   public_port: number | null;
 };
 
-function toServer(row: ServerRowDb): ServerRecord {
+/** Domain dasar node (hosts.domain) untuk satu IP; "" bila node belum punya. */
+function nodeDomainOf(host: string): string {
+  const row = getDb().prepare("SELECT domain FROM hosts WHERE ip = ?").get(host) as { domain: string | null } | undefined;
+  return (row?.domain ?? "").trim();
+}
+
+function toServer(row: ServerRowDb, fallbackDomain = ""): ServerRecord {
   let tags: string[] = [];
   try {
     tags = JSON.parse(row.tags) as string[];
@@ -284,7 +290,11 @@ function toServer(row: ServerRowDb): ServerRecord {
     token: row.token,
     tags,
     install_job: row.install_job ?? null,
-    domain: row.domain ?? "",
+    // Domain server kosong = ikut domain node-nya. Node yang punya domain
+    // (mis. play.masivastore.my.id) jadi alamat semua server di mesin itu,
+    // dibedakan per port publik. Tanpa fallback ini server baru tampil sebagai
+    // IP:port walau node sudah punya domain.
+    domain: (row.domain ?? "").trim() || fallbackDomain,
     port: row.port ?? undefined,
     public_port: row.public_port ?? undefined,
   };
@@ -292,12 +302,16 @@ function toServer(row: ServerRowDb): ServerRecord {
 
 export function dbListServers(): ServerRecord[] {
   const rows = getDb().prepare("SELECT * FROM servers ORDER BY created_at ASC, id ASC").all() as ServerRowDb[];
-  return rows.map(toServer);
+  const domains = new Map<string, string>();
+  for (const h of getDb().prepare("SELECT ip, domain FROM hosts").all() as Array<{ ip: string; domain: string | null }>) {
+    domains.set(h.ip, (h.domain ?? "").trim());
+  }
+  return rows.map((r) => toServer(r, domains.get(r.host) ?? ""));
 }
 
 export function dbFindServer(id: string): ServerRecord | null {
   const row = getDb().prepare("SELECT * FROM servers WHERE id = ?").get(id) as ServerRowDb | undefined;
-  return row ? toServer(row) : null;
+  return row ? toServer(row, nodeDomainOf(row.host)) : null;
 }
 
 export function dbInsertServer(srv: ServerRecord): void {

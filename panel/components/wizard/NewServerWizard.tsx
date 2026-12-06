@@ -109,6 +109,8 @@ export function NewServerWizard() {
   const machines = (hostsState.data?.hosts ?? []).filter((h) => h.servers.length === 0);
   const busyNodes = (hostsState.data?.hosts ?? []).filter((h) => h.servers.length > 0);
   const selectedHost = ip;
+  // Domain node yang dipilih: jadi default domain server baru (boleh ditimpa).
+  const nodeDomain = (hostsState.data?.hosts ?? []).find((h) => h.host === selectedHost)?.domain?.trim() ?? "";
 
   // Pilihan harus selalu mesin yang ada di daftar. hosts dan servers tiba tidak
   // bersamaan: pilihan awal bisa menunjuk mesin yang ternyata sudah punya server.
@@ -486,8 +488,9 @@ export function NewServerWizard() {
                     />
                   </div>
                   <div className="set">
-                    <label htmlFor="wz-domain">Domain (opsional)</label>
-                    <input id="wz-domain" type="text" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="play.domainmu.my.id" />
+                    <label htmlFor="wz-domain">Domain</label>
+                    <input id="wz-domain" type="text" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder={nodeDomain || "domain node (otomatis)"} />
+                    <span className="hint">{domain.trim() ? "dipakai untuk server ini" : nodeDomain ? `ikut node: ${nodeDomain}` : "node belum punya domain — alamat pakai IP:port"}</span>
                   </div>
                   <div className="set">
                     <label htmlFor="wz-max">Maks pemain</label>
@@ -725,7 +728,7 @@ export function NewServerWizard() {
                       ["Software", software],
                       ["Versi", mc || "-"],
                       ["Heap", `${heap} MB`],
-                      ["Alamat", `${selectedHost || "-"}:${port}`],
+                      ["Alamat", domain.trim() || nodeDomain || `${selectedHost || "-"}:${port || "otomatis"}`],
                       ["Template performa", perfTemplate ? "ya" : "tidak"],
                     ].map(([k, v]) => (
                       <li key={k}>
