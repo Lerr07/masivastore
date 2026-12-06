@@ -57,19 +57,10 @@ export const PROP_GROUP: Record<string, string> = {
   "prevent-proxy-connections": "Kinerja",
   "chat-spam-threshold-seconds": "Kinerja",
 
-  // PowerNukkitX (bedrock) — kunci dari pnx.yml
-  "settings.port": "Umum",
-  "settings.motd": "Umum",
-  "settings.sub-motd": "Umum",
-  "settings.maxPlayers": "Umum",
-  "settings.defaultLevelName": "Umum",
-  "settings.allowList": "Akses",
-  "settings.xboxAuth": "Akses",
-  "gameplay-settings.gamemode": "Permainan",
-  "gameplay-settings.difficulty": "Permainan",
-  "gameplay-settings.viewDistance": "Jaringan",
-  "gameplay-settings.spawnProtection": "Permainan",
-  "gameplay-settings.pvp": "Permainan",
+  // Bedrock Dedicated Server (BDS) — kunci server.properties yang khas BDS.
+  "allow-list": "Akses",
+  "server-portv6": "Jaringan",
+  "tick-distance": "Jaringan",
 };
 
 export const PROP_ORDER = ["Umum", "Permainan", "Akses", "Jaringan", "Kinerja", "Lanjutan"] as const;

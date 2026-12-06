@@ -44,24 +44,23 @@ PERF_MODS = ["lithium", "ferrite-core", "krypton", "c2me-fabric", "vmp-fabric"]
 PERF_PLUGINS = ["spark", "chunky"]
 PLUGIN_LOADERS = {"paper", "purpur", "spigot", "bukkit"}
 
-# PowerNukkitX (bedrock) tidak punya server.properties, eula.txt, atau RCON:
-# konfigurasinya pnx.yml (YAML) dan port default-nya UDP 19132.
-PNX_DEFAULT_PORT = 19132
-PNX_GAMEMODE = {"survival": 0, "creative": 1, "adventure": 2, "spectator": 6}
-PNX_DIFFICULTY = {"peaceful": 0, "easy": 1, "normal": 2, "hard": 3}
-PNX_EDITABLE = [
-    ("settings.port", "Port UDP"),
-    ("settings.motd", "MOTD"),
-    ("settings.sub-motd", "Sub-MOTD"),
-    ("settings.maxPlayers", "Maks pemain"),
-    ("settings.defaultLevelName", "Nama dunia"),
-    ("settings.allowList", "Allowlist (true/false)"),
-    ("settings.xboxAuth", "Xbox auth / online-mode (true/false)"),
-    ("gameplay-settings.gamemode", "Gamemode (0 survival, 1 creative, 2 adventure, 6 spectator)"),
-    ("gameplay-settings.difficulty", "Difficulty (0 peaceful, 1 easy, 2 normal, 3 hard)"),
-    ("gameplay-settings.viewDistance", "View distance"),
-    ("gameplay-settings.spawnProtection", "Spawn protection"),
-    ("gameplay-settings.pvp", "PVP (true/false)"),
+# Bedrock Dedicated Server (BDS resmi Mojang): binari native, tanpa Java.
+# Konfigurasinya server.properties (kunci khas BDS) dan port UDP 19132.
+BEDROCK_DEFAULT_PORT = 19132
+BEDROCK_FALLBACK_VERSION = "1.26.66.1"
+BEDROCK_URL = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-{v}.zip"
+# Kunci yang boleh diubah dari panel. `server-port` tidak termasuk: dialokasikan node.
+BEDROCK_EDITABLE = [
+    ("motd", "MOTD"),
+    ("max-players", "Maks pemain"),
+    ("level-name", "Nama dunia"),
+    ("allow-list", "Allowlist (true/false)"),
+    ("online-mode", "Xbox auth / online-mode (true/false)"),
+    ("gamemode", "Gamemode (survival/creative/adventure/spectator)"),
+    ("difficulty", "Difficulty (peaceful/easy/normal/hard)"),
+    ("view-distance", "View distance"),
+    ("tick-distance", "Tick distance"),
+    ("pvp", "PVP (true/false)"),
 ]
 
 
@@ -157,77 +156,7 @@ def java_bin() -> str:
     return "java"
 
 
-def pnx_path() -> Path:
-    return mc_dir() / "pnx.yml"
-
-
-def pnx_read() -> dict[str, str]:
-    """Flat `section.key` -> skalar dari pnx.yml. Cukup untuk kunci yang kita pakai."""
-    out: dict[str, str] = {}
-    path = pnx_path()
-    if not path.exists():
-        return out
-    section = ""
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if not line[:1].isspace():
-            section = line.split(":", 1)[0].strip()
-            continue
-        # hanya kunci tingkat-1 di dalam section (indent 2) yang dianggap milik section
-        if len(line) - len(line.lstrip()) != 2:
-            continue
-        key, _, value = line.strip().partition(":")
-        value = value.strip().strip("'\"")
-        if key and value:
-            out[f"{section}.{key}"] = value
-    return out
-
-
-def pnx_write(changes: dict[str, str]) -> dict[str, str]:
-    """Tulis balik kunci pnx.yml di tempat (baris indent-2), sisanya utuh."""
-    path = pnx_path()
-    if not path.exists():
-        raise ValueError("pnx.yml belum ada — jalankan server sekali dulu")
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    section = ""
-    done: dict[str, str] = {}
-    for i, line in enumerate(lines):
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if not line[:1].isspace():
-            section = line.split(":", 1)[0].strip()
-            continue
-        if len(line) - len(line.lstrip()) != 2:
-            continue
-        key = line.strip().split(":", 1)[0].strip()
-        full = f"{section}.{key}"
-        if full in changes:
-            lines[i] = f"  {key}: {changes[full]}"
-            done[full] = changes[full]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return done
-
-
-def pnx_props() -> dict[str, str]:
-    """pnx.yml diterjemahkan ke nama kunci ala server.properties supaya sample() tetap satu jalur."""
-    pnx = pnx_read()
-    return {
-        "server-port": pnx.get("settings.port", str(PNX_DEFAULT_PORT)),
-        "motd": pnx.get("settings.motd", ""),
-        "max-players": pnx.get("settings.maxPlayers", "20"),
-        "level-name": pnx.get("settings.defaultLevelName", "world"),
-        "online-mode": pnx.get("settings.xboxAuth", "true"),
-        "white-list": pnx.get("settings.allowList", "false"),
-        "gamemode": pnx.get("gameplay-settings.gamemode", "0"),
-        "difficulty": pnx.get("gameplay-settings.difficulty", "1"),
-        "view-distance": pnx.get("gameplay-settings.viewDistance", "8"),
-    }
-
-
 def read_props() -> dict[str, str]:
-    if loader() == "bedrock":
-        return pnx_props()
     props: dict[str, str] = {}
     path = mc_dir() / "server.properties"
     if not path.exists():
@@ -272,8 +201,8 @@ def read_log(lines: int = 120) -> list[str]:
 
 
 def world_ready() -> bool:
-    """Dunia selesai dimuat = log memuat 'Done ('. Sebelum itu service active tapi masih starting."""
-    return any(re.search(r'Done \([0-9]', ln) for ln in read_log())
+    """Dunia selesai dimuat. Java menulis 'Done ('; BDS menulis 'Server started'."""
+    return any(re.search(r"Done \(|Server started", ln) for ln in read_log())
 
 
 def proc_stats(pid: int | None) -> tuple[float | None, int | None]:
@@ -459,8 +388,8 @@ def rcon(cmd: str, timeout: float = 6.0) -> str:
 
 
 def rcon_enabled() -> bool:
-    """PNX (bedrock) tidak punya RCON — jangan buka socket, tiap poll status akan menggantung 6 detik."""
-    return loader() != "bedrock"
+    """Semua loader di sini punya RCON; BDS mengaktifkannya lewat server.properties."""
+    return True
 
 
 def rcon_players() -> tuple[list[str], int | None, str]:
@@ -500,6 +429,12 @@ def http_json(url: str, payload: dict | None = None, timeout: int = 30) -> dict:
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 - API publik
         return json.loads(res.read().decode())
+
+
+def http_text(url: str, timeout: int = 30) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310 - API publik
+        return res.read().decode("utf-8", "replace")
 
 
 def download(url: str, dest: Path, timeout: int = 300) -> int:
@@ -811,7 +746,7 @@ def mods_list() -> dict:
 
 def modrinth_search(query: str, limit: int, offset: int) -> dict:
     if loader() == "bedrock":
-        raise ValueError("PowerNukkitX tidak ada di katalog Modrinth — unggah .jar plugin lewat tab Berkas")
+        raise ValueError("Bedrock (BDS) tidak punya mod/plugin Modrinth — unggah .mcaddon lewat tab Berkas")
     project_type = "plugin" if loader() in PLUGIN_LOADERS else "mod"
     # server_side:required|optional → hanya mod/plugin yang jalan di server (client-only
     # seperti Iris/Sodium tersaring di sisi Modrinth, bukan sisa di daftar).
@@ -874,7 +809,7 @@ def modrinth_best_file(slug: str, version: str | None = None) -> tuple[str, str]
 
 def mods_install(slug: str) -> dict:
     if loader() == "bedrock":
-        raise ValueError("PowerNukkitX tidak ada di katalog Modrinth — unggah .jar plugin lewat tab Berkas")
+        raise ValueError("Bedrock (BDS) tidak punya mod/plugin Modrinth — unggah .mcaddon lewat tab Berkas")
     url, filename = modrinth_best_file(slug, mc_version())
     dest = mods_dir() / filename
     size = download(url, dest, timeout=180)
@@ -1030,9 +965,9 @@ def schedules_delete(name: str) -> dict:
 
 def properties_payload() -> dict:
     if loader() == "bedrock":
-        pnx = pnx_read()
-        items = [{"key": k, "value": pnx.get(k, "")} for k, _label in PNX_EDITABLE if k in pnx]
-        return {"items": items, "format": "pnx.yml"}
+        props = read_props()
+        items = [{"key": k, "value": props.get(k, "")} for k, _label in BEDROCK_EDITABLE if k in props]
+        return {"items": items, "format": "server.properties"}
     items = [{"key": k, "value": v} for k, v in read_props().items()]
     return {"items": items, "format": "server.properties"}
 
@@ -1048,7 +983,6 @@ LOCKED_PROPS = {
     "rcon.port": "dipakai panel untuk konsol & daftar pemain",
     "rcon.password": "dipakai panel untuk konsol & daftar pemain",
     "query.port": "bisa bentrok dengan server lain di node",
-    "settings.port": "port dialokasikan node",
 }
 
 
@@ -1066,16 +1000,10 @@ def properties_save(changes: dict[str, str]) -> dict:
     if not isinstance(changes, dict) or not changes:
         raise ValueError("tidak ada perubahan")
     if loader() == "bedrock":
-        allowed = {k for k, _label in PNX_EDITABLE}
-        clean = {str(k): str(v) for k, v in changes.items() if str(k) in allowed}
-        if not clean:
-            raise ValueError("tidak ada kunci pnx.yml yang dikenal")
-        before = pnx_read()
-        _reject_locked(before, clean)
-        done = pnx_write(clean)
-        changed = {k: v for k, v in done.items() if before.get(k) != v}
-        restart_keys = {"settings.xboxAuth", "settings.defaultLevelName"}
-        return {"result": {"changed": changed, "restart_needed": bool(set(changed) & restart_keys)}}
+        allowed = {k for k, _label in BEDROCK_EDITABLE}
+        changes = {str(k): str(v) for k, v in changes.items() if str(k) in allowed}
+        if not changes:
+            raise ValueError("tidak ada kunci server.properties yang dikenal")
     before = read_props()
     clean = {str(k): str(v) for k, v in changes.items() if re.fullmatch(r"[A-Za-z0-9._-]+", str(k))}
     _reject_locked(before, clean)
@@ -1117,10 +1045,16 @@ def resources_save(body: dict) -> dict:
     if not text:
         raise ValueError(f"unit {service()}.service tidak ada")
     exec_line = unit_exec(text)
-    new_exec = re.sub(r"-Xms\d+[MmGg]", f"-Xms{xms}M", exec_line)
-    new_exec = re.sub(r"-Xmx\d+[MmGg]", f"-Xmx{xmx}M", new_exec)
-    if "-Xms" not in new_exec:
-        new_exec = new_exec.replace("-jar", f"-Xms{xms}M -Xmx{xmx}M -jar", 1)
+    if "-jar" not in exec_line:
+        # BDS native: tanpa JVM, heap tidak ada. Hanya kuota RAM yang berlaku.
+        new_exec = exec_line
+        quota = xmx
+    else:
+        new_exec = re.sub(r"-Xms\d+[MmGg]", f"-Xms{xms}M", exec_line)
+        new_exec = re.sub(r"-Xmx\d+[MmGg]", f"-Xmx{xmx}M", new_exec)
+        if "-Xms" not in new_exec:
+            new_exec = new_exec.replace("-jar", f"-Xms{xms}M -Xmx{xmx}M -jar", 1)
+        quota = xmx + 768
     lines = [line for line in text.splitlines() if not line.startswith("ExecStart=")]
     out: list[str] = []
     for line in lines:
@@ -1132,7 +1066,6 @@ def resources_save(body: dict) -> dict:
     out.insert(out.index("[Service]") + 1, f"ExecStart={new_exec}")
     # Batas memori ditulis ulang lengkap: tanpa MemoryHigh/MemorySwapMax, tab
     # Resources akan menghapus isolasi ala Pterodactyl yang dipasang saat provisioning.
-    quota = xmx + 768
     out.append(f"MemoryHigh={int(quota * 0.95)}M")
     out.append(f"MemoryMax={quota}M")
     out.append("MemorySwapMax=0")
@@ -1141,7 +1074,7 @@ def resources_save(body: dict) -> dict:
     unit_write(service(), "\n".join(out) + "\n")
     if restart:
         run(["systemctl", "restart", service()], timeout=180)
-    return {"result": {"output": f"heap {xms}/{xmx} MB, RAM {xmx + 768} MB, CPU {cpu or 'tanpa batas'}%" + (" · restart" if restart else "")}}
+    return {"result": {"output": f"{'heap' if quota != xmx else 'RAM'} {xms}/{xmx} MB, kuota {quota} MB, CPU {cpu or 'tanpa batas'}%" + (" · restart" if restart else "")}}
 
 
 # ---------------------------------------------------------------- versi
@@ -1151,17 +1084,14 @@ def versions_for(software: str) -> list[str]:
     """Versi rilis per software, terbaru lebih dulu."""
     sw = (software or "vanilla").lower()
     if sw == "bedrock":
+        # MCJars mengindeks semua build BDS resmi; hanya stable (tanpa -preview).
         try:
-            data = http_json("https://api.github.com/repos/PowerNukkitX/PowerNukkitX/releases?per_page=30")
-        except Exception:  # noqa: BLE001 - rate limit GitHub tidak boleh mematikan halaman versi
-            return ["3.0.6"]
-        versions = [
-            r.get("tag_name", "")
-            for r in data
-            if not r.get("prerelease") and not r.get("draft")
-            and re.fullmatch(r"\d+\.\d+\.\d+", r.get("tag_name", "") or "")
-        ]
-        return versions or ["3.0.6"]
+            page = http_text("https://mcjars.com/bedrock.md?full=1")
+        except Exception:  # noqa: BLE001 - offline: pakai yang diketahui
+            return [BEDROCK_FALLBACK_VERSION]
+        found = re.findall(r"bedrock-server-(\d+\.\d+\.\d+\.\d+)\.zip", page)
+        versions = [v for v in dict.fromkeys(found) if "preview" not in v]
+        return versions or [BEDROCK_FALLBACK_VERSION]
     if sw == "paper":
         data = http_json("https://fill.papermc.io/v3/projects/paper/versions")
         ids = [
@@ -1190,9 +1120,7 @@ def manifest_versions() -> list[str]:
 
 def server_jar_url(software: str, version: str) -> tuple[str, str]:
     if software == "bedrock":
-        if version:
-            return f"https://github.com/PowerNukkitX/PowerNukkitX/releases/download/{version}/powernukkitx.jar", "server.jar"
-        return "https://github.com/PowerNukkitX/PowerNukkitX/releases/download/3.0.6/powernukkitx.jar", "server.jar"
+        return BEDROCK_URL.format(v=version or BEDROCK_FALLBACK_VERSION), "bedrock-server.zip"
     if software == "fabric":
         data = http_json("https://meta.fabricmc.net/v2/versions/loader/" + urllib.parse.quote(version))
         loader_version = data[0]["loader"]["version"]
@@ -1251,7 +1179,7 @@ def action(body: dict) -> dict:
             raise ValueError(out.strip()[-300:] or f"systemctl {kind} gagal")
         return {"output": out.strip() or f"{kind} dikirim"}
     if kind in {"cmd", "player"} and not rcon_enabled():
-        raise ValueError("PowerNukkitX tidak punya RCON — perintah konsol tidak bisa dikirim dari panel")
+        raise ValueError("server ini tidak punya RCON — perintah konsol tidak bisa dikirim dari panel")
     if kind == "cmd":
         cmd = str(body.get("cmd") or "").strip()
         if not cmd:
@@ -1276,6 +1204,10 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
     #   MemoryHigh 95% -> JVM throttled (GC makin rajin) sebelum hard limit;
     #   MemorySwapMax 0 -> tak boleh pinjam swap node (RAM node cuma ~2 GB);
     #   MemoryMax       -> hard kill (OOM) di 100% kuota, unit restart sendiri.
+    # BDS native: tidak ada JVM, jadi -Xms/-Xmx tidak berlaku (heap diatur
+    # `memory-limit` di server.properties kalau perlu).
+    native = not jar.endswith(".jar")
+    jvm = "" if native else f" -Xms{heap_mb}M -Xmx{heap_mb}M"
     limits = f"MemoryHigh={int(ram_mb * 0.95)}M\n" if ram_mb else ""
     limits += f"MemoryMax={ram_mb}M\n" if ram_mb else ""
     limits += "MemorySwapMax=0\n" if ram_mb else ""
@@ -1288,7 +1220,7 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
         "[Service]\n"
         "Type=simple\n"
         f"WorkingDirectory={directory}\n"
-        f"ExecStart={java_bin()} -Xms{heap_mb}M -Xmx{heap_mb}M -jar {jar} nogui\n"
+        f"ExecStart={directory / jar}{jvm} nogui\n"
         f"{limits}"
         "Restart=always\n"
         "RestartSec=10\n"
@@ -1301,13 +1233,30 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
 
 
 def ensure_server(directory: Path, software: str, version: str) -> str:
-    """Unduh/instal server. Mengembalikan nama jar yang harus dijalankan.
+    """Unduh/instal server. Mengembalikan nama binari/jar yang harus dijalankan.
 
+    Bedrock: BDS resmi Mojang = ZIP native (tanpa Java). Isi ZIP punya satu
+    folder; binari `bedrock_server` harus executable.
     Fabric: `meta.fabricmc.net/.../server/jar` hanya ada untuk versi yang sudah
     dipublikasikan; untuk versi baru endpoint itu 404. Karena itu selalu lewat
     fabric-installer resmi, yang juga mengunduh server Minecraft-nya.
     """
     directory.mkdir(parents=True, exist_ok=True)
+    if software == "bedrock":
+        url, name = server_jar_url(software, version)
+        zip_path = directory / name
+        download(url, zip_path, timeout=900)
+        with zipfile.ZipFile(zip_path) as zf:
+            zf.extractall(directory)
+        zip_path.unlink(missing_ok=True)
+        binary = directory / "bedrock_server"
+        if not binary.exists():
+            found = list(directory.rglob("bedrock_server"))
+            if not found:
+                raise ValueError("bedrock_server tidak ada di dalam ZIP BDS")
+            binary = found[0]
+        binary.chmod(0o755)
+        return str(binary.relative_to(directory))
     if software == "fabric":
         installer = http_json("https://meta.fabricmc.net/v2/versions/installer")[0]["url"]
         jar = directory / "fabric-installer.jar"
@@ -1402,14 +1351,14 @@ def provision(payload: dict) -> dict:
     heap_mb = int(payload.get("heap_mb") or 1024)
     ram_mb = int(payload.get("ram_mb") or heap_mb + 768)
     cpu_pct = int(payload.get("cpu_pct") or 0)
-    mc_port = int(payload.get("port") or (PNX_DEFAULT_PORT if software == "bedrock" else 25565))
+    mc_port = int(payload.get("port") or (BEDROCK_DEFAULT_PORT if software == "bedrock" else 25565))
     public_port = int(payload.get("public_port") or 0) or None
     skipped: list[str] = []
     # Port listen sudah dialokasikan node (unik per server) — jangan digeser lagi.
     if port_busy(mc_port, software):
         skipped.append(f"port {mc_port} dipakai")
     if software == "bedrock" and not version:
-        raise ValueError("versi bedrock wajib (contoh: 3.0.6)")
+        raise ValueError("versi bedrock wajib (contoh: 1.26.66.1)")
 
     set_progress(3, f"menyiapkan folder {slug}")
     directory = Path("/opt/mc-servers") / slug
@@ -1422,7 +1371,9 @@ def provision(payload: dict) -> dict:
     set_progress(45, "menulis konfigurasi")
     rcon_pass = rand_hex(12)
     if software == "bedrock":
-        write_pnx_config(directory, name, mc_port, payload)
+        # BDS wajib EULA Mojang; tanpa ini server menolak start.
+        write_bds_config(directory, name, mc_port, payload, rcon_pass)
+        (directory / "eula.txt").write_text("eula=true\n")
     else:
         write_props_to(directory / "server.properties", build_props(name, mc_port, rcon_pass, payload))
         (directory / "eula.txt").write_text("eula=true\n")
@@ -1520,30 +1471,28 @@ def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[
     return props
 
 
-def write_pnx_config(directory: Path, name: str, mc_port: int, payload: dict) -> None:
-    """pnx.yml minimal — PNX mengisi sendiri kunci lain dengan default saat start pertama."""
-    def flag(v, default: str) -> str:
-        return default if v is None else ("true" if v else "false")
-
-    gm = PNX_GAMEMODE.get(str(payload.get("gamemode") or "survival").lower(), 0)
-    diff = PNX_DIFFICULTY.get(str(payload.get("difficulty") or "easy").lower(), 1)
-    (directory / "pnx.yml").write_text(
-        "settings:\n"
-        "  ip: 0.0.0.0\n"
-        f"  port: {mc_port}\n"
-        f"  maxPlayers: {int(payload.get('max_players') or 20)}\n"
-        "  defaultLevelName: world\n"
-        f"  allowList: {flag(payload.get('whitelist'), 'false')}\n"
-        f"  motd: {str(payload.get('motd') or name)}\n"
-        f"  xboxAuth: {flag(payload.get('online_mode'), 'true')}\n"
-        "  language: eng\n"
-        "gameplay-settings:\n"
-        f"  viewDistance: {int(payload.get('view_distance') or 8)}\n"
-        f"  gamemode: {gm}\n"
-        f"  difficulty: {diff}\n"
-        "  enableCommandBlocks: true\n"
-        "  spawnProtection: 0\n",
-        encoding="utf-8",
+def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rcon_pass: str) -> None:
+    """server.properties BDS — kunci sama dengan Java, ditambah server-portv6."""
+    write_props_to(
+        directory / "server.properties",
+        {
+            "server-port": str(mc_port),
+            "server-portv6": str(mc_port),
+            "motd": str(payload.get("motd") or name),
+            "max-players": str(payload.get("max_players") or 20),
+            "gamemode": str(payload.get("gamemode") or "survival"),
+            "difficulty": str(payload.get("difficulty") or "easy"),
+            "view-distance": str(payload.get("view_distance") or 10),
+            "tick-distance": "4",
+            "online-mode": "true" if payload.get("online_mode", True) else "false",
+            "allow-list": "true" if payload.get("whitelist") else "false",
+            "level-name": "world",
+            "level-seed": str(payload.get("seed") or ""),
+            "enable-rcon": "true",
+            "rcon.port": "25575",
+            "rcon.password": rcon_pass,
+            "server-authoritative-movement": "server-auth",
+        },
     )
 
 

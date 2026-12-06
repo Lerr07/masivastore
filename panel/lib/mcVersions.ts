@@ -32,20 +32,14 @@ export async function listVersions(software: string): Promise<string[]> {
 
   let versions: string[] = [];
   if (sw === "bedrock") {
-    // PowerNukkitX: satu-satunya channel rilis yang stabil; tag-nya versi x.y.z.
-    // Tanpa fallback daftar kosong membuat wizard buntu di langkah Versi.
+    // MCJars mengindeks build BDS resmi Mojang; hanya stable (tanpa -preview).
     try {
-      const rel = await jsonGet<Array<{ tag_name?: string; prerelease?: boolean; draft?: boolean }>>(
-        "https://api.github.com/repos/PowerNukkitX/PowerNukkitX/releases?per_page=30",
-      );
-      versions = rel
-        .filter((r) => !r.prerelease && !r.draft)
-        .map((r) => (r.tag_name ?? "").trim())
-        .filter((v) => /^\d+\.\d+\.\d+$/.test(v));
+      const page = await (await fetch("https://mcjars.com/bedrock.md?full=1")).text();
+      versions = [...new Set([...page.matchAll(/bedrock-server-(\d+\.\d+\.\d+\.\d+)\.zip/g)].map((m) => m[1]))];
     } catch {
       versions = [];
     }
-    if (!versions.length) versions = ["3.0.6"];
+    if (!versions.length) versions = ["1.26.66.1"];
   } else if (sw === "paper") {
     // api.papermc.io/v2 sudah sunset (HTTP 410); v3 memakai fill.papermc.io.
     const data = await jsonGet<{

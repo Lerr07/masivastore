@@ -24,7 +24,7 @@ const SOFTWARE = [
   { id: "paper", name: "Paper", desc: "Ekosistem plugin Bukkit.", rec: false },
   { id: "purpur", name: "Purpur", desc: "Fork Paper, lebih banyak opsi.", rec: false },
   { id: "vanilla", name: "Vanilla", desc: "Tanpa mod/plugin.", rec: false },
-  { id: "bedrock", name: "PowerNukkitX", desc: "Bedrock Edition — port UDP 19132, config pnx.yml, tanpa RCON.", rec: false },
+  { id: "bedrock", name: "Bedrock Dedicated", desc: "BDS resmi Mojang — native, tanpa Java, UDP 19132, RCON aktif.", rec: false },
 ] as const;
 
 const NAME_CHIPS = ["Survival World", "Creative Hub", "SMP Server", "Mini Games", "Modded World"];
@@ -162,7 +162,7 @@ export function NewServerWizard() {
 
   const canNext = useMemo(() => {
     if (step === 1) return name.trim().length > 0;
-    // EULA Mojang tidak berlaku untuk PowerNukkitX — jangan halangi pembuatan server bedrock.
+    // BDS resmi Mojang juga wajib EULA — jangan halangi pembuatan server bedrock.
     if (step === 2) return eula || software === "bedrock";
     if (step === 3) return !!mc;
     if (step === 7) return !!ip;

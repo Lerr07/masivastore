@@ -29,8 +29,8 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
   const { data, error, loading, reload } = useFetch<Payload>(url);
   const { show } = useToast();
 
-  // Agent mengirim `format`: bedrock memakai pnx.yml, Java memakai server.properties.
-  const fileName = data?.format === "pnx.yml" ? "pnx.yml" : "server.properties";
+  // Agent mengirim `format`; semua loader di sini memakai server.properties.
+  const fileName = "server.properties";
 
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
