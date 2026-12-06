@@ -134,6 +134,7 @@ export default function NodesPage() {
                   {n.servers.length === 0 ? "Buat server" : "Tambah server"}
                 </Link>
                 <NodePorts n={n} onSaved={reload} />
+                <NodeDetail n={n} />
                 {n.agentUp ? null : (
                   <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
                     Hapus
@@ -296,6 +297,58 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
       <button type="button" className="ghost" onClick={() => setOpen(false)}>
         Batal
       </button>
+    </span>
+  );
+}
+
+/** Detail node: resource, domain, pasangan port listen→publik, daftar server. */
+function NodeDetail({ n }: { n: NodeView }) {
+  const [open, setOpen] = useState(false);
+  const cap = n.capacity;
+  const pairs = n.port_pairs?.length
+    ? n.port_pairs
+    : (n.ports ?? []).map((p): [number, number] => [p, p]);
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+      <button type="button" className="btn ghost" onClick={() => setOpen((v) => !v)}>
+        {open ? "Tutup detail" : "Detail"}
+      </button>
+      {open ? (
+        <span className="mono" style={{ fontSize: 11.5, textAlign: "left", lineHeight: 1.5 }}>
+          <b>Resource</b>
+          {cap ? (
+            <>
+              <br />CPU {cap.cores} core · RAM {cap.mem_mb} MB
+              <br />terjatah {cap.alloc_mem_mb} MB · CPU {cap.alloc_cpu_pct}%
+              <br />sisa {cap.free_mem_mb} MB · CPU {cap.free_cpu_pct}%
+              <br />disk bebas {cap.disk_gb_free} GB
+            </>
+          ) : (
+            <><br />{n.agentUp ? `tak terbaca — ${n.capacityError ?? "agent lama"}` : "agent tak terjangkau"}</>
+          )}
+          <br /><b>Domain</b><br />{n.domain || "—"}
+          <br /><b>Port (listen → publik)</b>
+          {pairs.length === 0 ? (
+            <><br />—</>
+          ) : (
+            pairs.map(([l, pub]) => (
+              <span key={l}>
+                <br />{l}{pub !== l ? ` → ${pub}` : ""}
+              </span>
+            ))
+          )}
+          <br /><b>Server ({n.servers.length})</b>
+          {n.servers.length === 0 ? (
+            <><br />—</>
+          ) : (
+            n.servers.map((s) => (
+              <span key={s.id}>
+                <br />{s.name}:{s.port}
+              </span>
+            ))
+          )}
+        </span>
+      ) : null}
     </span>
   );
 }
