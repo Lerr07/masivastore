@@ -220,14 +220,24 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const { show } = useToast();
   const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState(n.domain ?? "");
-  const [ports, setPorts] = useState<number[]>(n.ports ?? []);
-  const [pairs, setPairs] = useState<Array<[number, number]>>(n.port_pairs ?? []);
+  // Raw string (bukan number[]) supaya input bisa dikosongkan saat mengetik.
+  const [listenText, setListenText] = useState((n.ports ?? []).join(", "));
+  const [pubText, setPubText] = useState((n.port_pairs ?? []).map(([, pub]) => pub).join(", "));
   const [busy, setBusy] = useState(false);
 
+  const parse = (s: string): number[] =>
+    s
+      .split(",")
+      .map((x) => Number(x.trim()))
+      .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535);
+
   const save = async () => {
+    const listen = parse(listenText);
+    const pubs = parse(pubText);
+    const pairs: Array<[number, number]> = listen.map((p, i) => [p, pubs[i] ?? p]);
     setBusy(true);
     try {
-      await jpost("/api/hosts", { host: n.host, domain, ports, port_pairs: pairs });
+      await jpost("/api/hosts", { host: n.host, domain, ports: listen, port_pairs: pairs });
       show("domain & port node disimpan");
       setOpen(false);
       onSaved();
@@ -257,32 +267,16 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
       />
       <input
         type="text"
-        value={ports.join(", ")}
-        onChange={(e) => {
-          const list = e.target.value
-            .split(",")
-            .map((s) => Number(s.trim()))
-            .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535);
-          setPorts(list);
-          setPairs(list.map((p) => {
-            const old = pairs.find(([a]) => a === p);
-            return old ?? [p, p];
-          }));
-        }}
+        value={listenText}
+        onChange={(e) => setListenText(e.target.value)}
         placeholder="listen: 22702, 22703"
         aria-label="Port listen"
         style={{ width: 150 }}
       />
       <input
         type="text"
-        value={pairs.map(([, pub]) => pub).join(", ")}
-        onChange={(e) => {
-          const pubs = e.target.value
-            .split(",")
-            .map((s) => Number(s.trim()))
-            .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535);
-          setPairs(ports.map((p, i) => [p, pubs[i] ?? p]));
-        }}
+        value={pubText}
+        onChange={(e) => setPubText(e.target.value)}
         placeholder="publik: 30064, 30065"
         aria-label="Port publik"
         style={{ width: 150 }}
