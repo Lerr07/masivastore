@@ -3,7 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { authEnabled, requireUser } from "@/lib/auth";
-import { audit, dbCreateJob, dbRunningJob } from "@/lib/db";
+import { audit, dbAllocPort, dbCreateJob, dbRunningJob } from "@/lib/db";
 import { findHost, findServer } from "@/lib/registry";
 import { startProvisionJob } from "@/lib/provision";
 import type { ServerRecord } from "@/lib/types";
@@ -52,7 +52,11 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    target = { id: `host:${ip}`, name: ip, url: host.url, host: ip, token: host.token };
+    target = { id: `host:${ip}`, name: ip, url: host.url, host: ip, token: host.token, domain: host.domain ?? "" };
+    // Port: pakai port bebas berikutnya dari rentang node bila payload tak minta.
+    if (!payload.port) {
+      payload.port = dbAllocPort(ip);
+    }
   } else {
     target = await findServer(String(body.target ?? ""));
     if (!target) return NextResponse.json({ error: "server target tidak terdaftar" }, { status: 404 });

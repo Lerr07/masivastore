@@ -64,12 +64,6 @@ export type ServerRecord = {
   domain?: string;
 };
 
-export type HostRecord = {
-  host: string;
-  url: string;
-  token: string;
-};
-
 /** Kapasitas fisik satu node + jatah yang sudah dipakai (dari GET /node agent). */
 export type NodeCapacity = {
   cores: number;
@@ -86,10 +80,26 @@ export type NodeCapacity = {
   services: Array<{ unit: string; cpu_pct: number | null; mem_mb: number | null }>;
 };
 
-/** Satu node = satu mesin dengan base agent :8090 + server yang berjalan di sana. */
+/** Node = satu mesin dengan base agent :8090 + server yang berjalan di sana. */
+export type HostRecord = {
+  host: string;
+  url: string;
+  token: string;
+  /** Domain dasar node; dipakai sebagai default domain server baru di node ini. */
+  domain?: string;
+  /** Rentang port yang ditawarkan wizard untuk server baru di node ini. */
+  port_from?: number;
+  port_to?: number;
+};
+
 export type NodeView = {
   host: string;
   agentUp: boolean;
+  /** Domain dasar node (default domain server baru di node ini). */
+  domain?: string;
+  /** Rentang port yang ditawarkan wizard. */
+  port_from?: number;
+  port_to?: number;
   /** Tidak ada = agent versi lama (belum punya /node) atau gagal baca. */
   capacity?: NodeCapacity;
   capacityError?: string;

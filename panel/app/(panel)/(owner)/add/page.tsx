@@ -108,6 +108,8 @@ export default function NodesPage() {
                 </span>
                 <span className="tm" style={{ textAlign: "right" }}>
                   {n.agentUp ? "agent hidup" : "tak terjangkau"}
+                  <br />
+                  <NodePorts n={n} onSaved={reload} />
                   {n.capacity ? (
                     <>
                       <br />
@@ -211,5 +213,70 @@ export default function NodesPage() {
         </div>
       </Panel>
     </>
+  );
+}
+
+/** Domain dasar + rentang port node — dipakai wizard untuk server baru di node ini. */
+function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
+  const { show } = useToast();
+  const [open, setOpen] = useState(false);
+  const [domain, setDomain] = useState(n.domain ?? "");
+  const [from, setFrom] = useState(n.port_from ?? 25565);
+  const [to, setTo] = useState(n.port_to ?? 25665);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await jpost("/api/hosts", { host: n.host, domain, port_from: from, port_to: to });
+      show("domain & port node disimpan");
+      setOpen(false);
+      onSaved();
+    } catch (e) {
+      show(`gagal: ${(e as Error).message}`, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" className="btn ghost" onClick={() => setOpen(true)}>
+        {n.domain ? `${n.domain} · ${n.port_from}-${n.port_to}` : "Atur domain & port"}
+      </button>
+    );
+  }
+  return (
+    <span className="btns" style={{ gap: 4 }}>
+      <input
+        type="text"
+        value={domain}
+        onChange={(e) => setDomain(e.target.value)}
+        placeholder="domain.base"
+        aria-label="Domain node"
+        style={{ width: 110 }}
+      />
+      <input
+        type="number"
+        value={from}
+        onChange={(e) => setFrom(Number(e.target.value))}
+        aria-label="Port awal"
+        style={{ width: 64 }}
+      />
+      <span>–</span>
+      <input
+        type="number"
+        value={to}
+        onChange={(e) => setTo(Number(e.target.value))}
+        aria-label="Port akhir"
+        style={{ width: 64 }}
+      />
+      <button type="button" className="p" disabled={busy} onClick={() => void save()}>
+        {busy ? "…" : "Simpan"}
+      </button>
+      <button type="button" className="ghost" onClick={() => setOpen(false)}>
+        Batal
+      </button>
+    </span>
   );
 }

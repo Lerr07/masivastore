@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { authEnabled, requireUser } from "@/lib/auth";
 import { callAgent } from "@/lib/agent";
-import { audit, dbDeleteHost } from "@/lib/db";
+import { audit, dbAllocPort, dbDeleteHost, dbSetHostPorts } from "@/lib/db";
 import { listHosts, listServers } from "@/lib/registry";
 import type { AgentStatus, NodeCapacity, NodeView } from "@/lib/types";
 
@@ -88,6 +88,9 @@ export async function GET() {
         agentUp,
         capacity,
         capacityError,
+        domain: h.domain ?? "",
+        port_from: h.port_from ?? 25565,
+        port_to: h.port_to ?? 25665,
         servers: serverStatuses
           .get(h.host)
           ?.map((st) => ({
@@ -104,6 +107,41 @@ export async function GET() {
     { hosts: nodes },
     { headers: { "Cache-Control": "no-store" } },
   );
+}
+
+/** PATCH /api/hosts — setel domain dasar + rentang port node (dipakai wizard). */
+export async function PATCH(req: Request) {
+  const me = await requireUser();
+  if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
+  if (me.role !== "owner") return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
+
+  const body = (await req.json().catch(() => ({}))) as { host?: string; domain?: string; port_from?: number; port_to?: number };
+  const ip = String(body.host ?? "").trim();
+  const domain = String(body.domain ?? "").trim().toLowerCase();
+  const from = Number(body.port_from);
+  const to = Number(body.port_to);
+  if (!ip || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > 65535 || from > to) {
+    return NextResponse.json({ error: "rentang port tidak valid" }, { status: 400 });
+  }
+  if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+    return NextResponse.json({ error: "domain tidak valid" }, { status: 400 });
+  }
+  dbSetHostPorts(ip, domain, from, to);
+  audit("host.ports", ip, "ok", { domain, from, to });
+  return NextResponse.json({ ok: true, domain, port_from: from, port_to: to });
+}
+
+/** POST /api/hosts/alloc-port — port bebas berikutnya pada rentang node. */
+export async function POST(req: Request) {
+  const me = await requireUser();
+  if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
+  if (me.role !== "owner") return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
+
+  const body = (await req.json().catch(() => ({}))) as { host?: string };
+  const ip = String(body.host ?? "").trim();
+  const port = dbAllocPort(ip);
+  if (!port) return NextResponse.json({ error: "rentang port penuh" }, { status: 409 });
+  return NextResponse.json({ ok: true, port });
 }
 
 // DELETE /api/hosts?host=<ip> — buang node dari registry.

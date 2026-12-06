@@ -117,7 +117,17 @@ CREATE TABLE IF NOT EXISTS orders (
   error       TEXT,
   created_at  TEXT NOT NULL,
   decided_at  TEXT,
-  decided_by  INTEGER
+  decided_by INTEGER
+);
+
+-- Port yang sudah dipakai per node. Diisi provisioning (satu baris per server),
+-- supaya alokasi port berikutnya tidak menabrak yang sudah ada. node_port di node
+-- menampung domain + rentang port default yang dipakai wizard.
+CREATE TABLE IF NOT EXISTS node_ports (
+  host    TEXT NOT NULL,
+  port    INTEGER NOT NULL,
+  in_use  INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (host, port)
 );
 
 -- Sesi aktif: token mentah TIDAK disimpan, hanya sha256-nya. Ini yang membuat
@@ -208,6 +218,12 @@ function migrate(db: Db) {
   // domain: alamat khusus server (mis. play.domainmu.my.id). NULL/kosong = pemain
   // memakai host:port. Port tetap di server.properties — domain hanya label DNS.
   if (!cols.includes("domain")) db.exec("ALTER TABLE servers ADD COLUMN domain TEXT");
+
+  // Node: domain dasar + rentang port yang ditawarkan wizard (ala Pterodactyl).
+  const hostCols = (db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!hostCols.includes("domain")) db.exec("ALTER TABLE hosts ADD COLUMN domain TEXT");
+  if (!hostCols.includes("port_from")) db.exec("ALTER TABLE hosts ADD COLUMN port_from INTEGER NOT NULL DEFAULT 25565");
+  if (!hostCols.includes("port_to")) db.exec("ALTER TABLE hosts ADD COLUMN port_to INTEGER NOT NULL DEFAULT 25665");
 }
 
 function open(): Db {
@@ -305,25 +321,54 @@ export function dbDeleteServer(id: string): boolean {
 
 // ---------- hosts ----------
 
-type HostRowDb = { ip: string; url: string; token: string; created_at: string };
+type HostRowDb = { ip: string; url: string; token: string; created_at: string; domain: string | null; port_from: number; port_to: number };
 
 export function dbListHosts(): HostRecord[] {
   const rows = getDb().prepare("SELECT * FROM hosts ORDER BY ip ASC").all() as HostRowDb[];
-  return rows.map((r) => ({ host: r.ip, url: r.url, token: r.token }));
+  return rows.map((r) => ({ host: r.ip, url: r.url, token: r.token, domain: r.domain ?? "", port_from: r.port_from, port_to: r.port_to }));
 }
 
 export function dbFindHost(ip: string): HostRecord | null {
   const row = getDb().prepare("SELECT * FROM hosts WHERE ip = ?").get(ip) as HostRowDb | undefined;
-  return row ? { host: row.ip, url: row.url, token: row.token } : null;
+  return row ? { host: row.ip, url: row.url, token: row.token, domain: row.domain ?? "", port_from: row.port_from, port_to: row.port_to } : null;
 }
 
 export function dbUpsertHost(host: HostRecord): void {
   getDb()
     .prepare(
-      `INSERT INTO hosts (ip, url, token, created_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO hosts (ip, url, token, created_at, domain, port_from, port_to) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(ip) DO UPDATE SET url = excluded.url, token = excluded.token`,
     )
-    .run(host.host, host.url, host.token, new Date().toISOString());
+    .run(host.host, host.url, host.token, new Date().toISOString(), host.domain ?? "", host.port_from ?? 25565, host.port_to ?? 25665);
+}
+
+/** Setel domain + rentang port node (dipakai wizard untuk server baru di node itu). */
+export function dbSetHostPorts(ip: string, domain: string, portFrom: number, portTo: number): void {
+  getDb().prepare("UPDATE hosts SET domain = ?, port_from = ?, port_to = ? WHERE ip = ?").run(domain.trim(), portFrom, portTo, ip);
+}
+
+// ---------- alokasi port per node ----------
+
+/** Port pertama yang bebas pada rentang node; mencatatnya sebagai terpakai. */
+export function dbAllocPort(host: string): number | null {
+  const node = dbFindHost(host);
+  if (!node) return null;
+  const used = new Set(
+    (getDb().prepare("SELECT port FROM node_ports WHERE host = ? AND in_use = 1").all(host) as Array<{ port: number }>).map((r) => r.port),
+  );
+  const from = node.port_from ?? 25565;
+  const to = node.port_to ?? 25665;
+  for (let p = from; p <= to; p++) {
+    if (used.has(p)) continue;
+    getDb().prepare("INSERT OR IGNORE INTO node_ports (host, port, in_use) VALUES (?, ?, 1)").run(host, p);
+    return p;
+  }
+  return null;
+}
+
+/** Tandai port tidak terpakai lagi (server dihapus). */
+export function dbFreePort(host: string, port: number): void {
+  getDb().prepare("UPDATE node_ports SET in_use = 0 WHERE host = ? AND port = ?").run(host, port);
 }
 
 export function dbDeleteHost(ip: string): boolean {

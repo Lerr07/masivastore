@@ -8,7 +8,7 @@
 // bertahan meski halaman ditutup.
 
 import { callAgent } from "./agent";
-import { audit, dbCompleteServer, dbDeleteServer, dbInsertServer, dbSetServerOwner, dbUpdateJob } from "./db";
+import { audit, dbAllocPort, dbCompleteServer, dbDeleteServer, dbFreePort, dbInsertServer, dbSetServerDomain, dbSetServerOwner, dbUpdateJob } from "./db";
 import type { ServerRecord } from "./types";
 
 export type ProvisionResult = {
@@ -87,10 +87,19 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
     await poller;
 
     const result = res.result ?? {};
+    const port = result.port ?? Number(payload.port ?? 25565);
     // host WAJIB dari URL node yang dipakai wizard, bukan dari agent: agent
     // melaporkan `socket.gethostname()`, nama yang hanya resolve di mesinnya
     // sendiri (127.0.1.1) sehingga panel mendapat fetch failed di mesin lain.
     const host = new URL(target.url).hostname || target.host;
+    // Port dipakai node ini dicatat supaya alokasi berikutnya tidak menabrak.
+    dbAllocPort(host);
+    // Domain: server punya domain sendiri (dari klien) → pakai itu; kalau kosong,
+    // pakai domain dasar node (ala Pterodactyl) bila node punya.
+    const clientDomain = String(payload.domain ?? "").trim();
+    if (clientDomain || target.domain) {
+      dbSetServerDomain(serverId, clientDomain || target.domain!);
+    }
     const agentPort = result.agent_port;
 
     if (!agentPort) {
@@ -120,6 +129,9 @@ async function runProvision(jobId: number, target: ServerRecord, payload: Record
 
     const message = (e as Error).message || "gagal";
     dbDeleteServer(serverId);
+    const failHost = target.host || new URL(target.url).hostname;
+    const failPort = Number(payload.port ?? 0);
+    if (failHost && failPort) dbFreePort(failHost, failPort);
     dbUpdateJob(jobId, { status: "failed", error: message, phase: `gagal: ${message}` });
     audit("server.provision", String(payload.name ?? ""), "failed", { error: message });
   }
