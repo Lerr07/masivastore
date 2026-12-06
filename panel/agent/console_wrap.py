@@ -17,7 +17,10 @@ if not os.path.exists(fifo):
     os.makedirs(os.path.dirname(fifo), exist_ok=True)
     os.mkfifo(fifo, 0o600)
 
-fd = os.open(fifo, os.O_RDONLY)  # blocks sampai panel menulis perintah pertama
+# O_RDWR pada FIFO tidak pernah memblokir (buka O_RDONLY menggantung sampai ada
+# penulis). Proses ini sekaligus memegang ujung tulis, jadi BDS tidak pernah
+# menerima EOF dan tetap hidup meski panel belum mengirim satu perintah pun.
+fd = os.open(fifo, os.O_RDWR)
 os.dup2(fd, 0)
 os.close(fd)
 os.execvp(sys.argv[1], sys.argv[1:])
