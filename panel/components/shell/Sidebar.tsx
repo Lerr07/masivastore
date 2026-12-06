@@ -57,20 +57,6 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
           <b>MasivaStore</b>
           <small>v2.0</small>
         </div>
-        <button
-          type="button"
-          className="iconbtn hamburger"
-          aria-label="Menu"
-          aria-expanded={open}
-          aria-controls="mob-nav"
-          onClick={() => setOpen((v) => !v)}
-        >
-          {open ? (
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          ) : (
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-          )}
-        </button>
       </div>
 
       <div className={open ? "navgroup mob-open" : "navgroup"} id="mob-nav">
@@ -149,6 +135,23 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
           </span>
         </Link>
       </div>
+
+      {/* Ponsel: tombol menu diposisikan absolut di pojok kanan bar atas, jadi
+          ia tidak ikut alur flex (yang berubah saat panel menu terbuka). */}
+      <button
+        type="button"
+        className="iconbtn hamburger"
+        aria-label="Menu"
+        aria-expanded={open}
+        aria-controls="mob-nav"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? (
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        ) : (
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        )}
+      </button>
     </aside>
   );
 }

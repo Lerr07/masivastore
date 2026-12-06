@@ -835,18 +835,22 @@ textarea.editor {
   /* Navigasi pindah ke tabbar bawah: bar atas hanya brand + toggle tema,
      jadi tidak ada dua salinan menu yang saling bersaing di layar sempit. */
   .side .navgroup { display: none; }
-  /* Hamburger: menu penuh (termasuk Backup dan Mods/Plugins) dibuka di bar
-     atas. Panelnya ikut alur flex dengan flex-basis 100% — bukan posisi fixed
-     — supaya tidak terpotong overflow-x milik bar sticky ini. */
+  /* Hamburger: pojok kanan bar atas, keluar dari alur flex supaya panel menu
+     (flex-basis 100%) tidak menggeser posisinya. right:10px = padding bar. */
   .side { flex-wrap: wrap; }
-  .hamburger { display: grid; place-items: center; margin-left: auto; }
+  .hamburger {
+    display: grid; place-items: center; position: absolute;
+    top: 11px; right: 10px; z-index: 1;
+  }
+  /* Sisakan ruang di kanan untuk tombol menu agar ikon tema tidak tertimpa. */
+  .side-foot { margin: 0 44px 0 auto; }
   .side .navgroup.mob-open {
     display: flex; flex: 1 0 100%; gap: 1px;
     margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line);
   }
   .side .navgroup.mob-open .srvlist { display: flex; }
   .srvlist { display: none; }
-  .side-foot { margin: 0 0 0 auto; border-top: 0; padding: 0; }
+  .side-foot { border-top: 0; padding: 0; }
   .side-foot .me { display: none; }
   main { padding: 16px 14px calc(96px + env(safe-area-inset-bottom)); }
   /* Ringkasan tetap bisa dipindai: 2×2 KPI + sparkline selebar strip,
