@@ -785,6 +785,12 @@ textarea.editor {
   .chip { min-height: 44px; padding-inline: 14px; display: inline-flex; align-items: center; }
   .tabbar a { min-height: 50px; }
 }
+/* Header ponsel di layar sentuh: ikon jadi 40px, jadi tombol menu dan ruang
+   cadangannya ikut naik supaya tetap sejajar dan tidak bertumpuk. */
+@media (pointer: coarse) and (max-width: 860px) {
+  .hamburger { top: 8px; }
+  .side-foot { margin-right: 56px; }
+}
 
 /* ---------- ponsel: bar navigasi bawah + FAB ---------- */
 .tabbar { display: none; }
@@ -827,25 +833,30 @@ textarea.editor {
      min-height:100vh membagi ruang bebas ke dua baris auto sehingga bar atas
      melar jadi ~209px dan mendorong konten ke bawah. */
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  /* Padding 14px = padding `main`, jadi logo, ikon kanan, dan isi halaman
+     duduk di satu garis tepi. Sebelumnya 10px membuat bar menjorok 4px ke dalam. */
   .side {
     position: sticky; top: 0; height: auto; z-index: 20;
     flex-direction: row; align-items: center; gap: 8px;
-    padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line);
+    padding: 8px 14px; border-right: 0; border-bottom: 1px solid var(--line);
     overflow-x: auto;
   }
-  .side .brand { padding: 0 4px; flex: 0 0 auto; min-width: 0; }
+  .side .brand { padding: 0; flex: 0 0 auto; min-width: 0; }
+  .side .brand .logo { border-radius: var(--r-sm); }
   /* Navigasi pindah ke tabbar bawah: bar atas hanya brand + toggle tema,
      jadi tidak ada dua salinan menu yang saling bersaing di layar sempit. */
   .side .navgroup { display: none; }
   /* Hamburger: pojok kanan bar atas, keluar dari alur flex supaya panel menu
-     (flex-basis 100%) tidak menggeser posisinya. right:10px = padding bar. */
+     (flex-basis 100%) tidak menggeser posisinya. right = padding bar, jadi
+     tepi kanannya satu garis dengan tepi kanan kartu di bawahnya. */
   .side { flex-wrap: wrap; }
   .hamburger {
     display: grid; place-items: center; position: absolute;
-    top: 11px; right: 10px; z-index: 1;
+    top: 11px; right: 14px; z-index: 1;
   }
-  /* Sisakan ruang di kanan untuk tombol menu agar ikon tema tidak tertimpa. */
-  .side-foot { margin: 0 44px 0 auto; }
+  /* 50px = 34px tombol + 16px jarak: tombol menu bukan sederajat dengan ikon
+     aksi di sebelahnya, jadi jaraknya dua kali jarak antar ikon (8px). */
+  .side-foot { margin: 0 50px 0 auto; }
   .side .navgroup.mob-menu {
     display: flex; flex: 1 0 100%; gap: 1px;
     margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line);
@@ -1011,3 +1022,11 @@ textarea.editor {
   .login-body { padding: 20px 20px 18px; }
 }
 
+
+/* ---------- ponsel sangat sempit (≤350px) ----------
+   Brand + 4 ikon aksi + tombol menu butuh ~339px, jadi bar atas pecah jadi dua
+   baris di iPhone SE / Android kecil. Buang wordmark, sisakan logo: nama produk
+   sudah ada di judul halaman dan tab browser. */
+@media (max-width: 350px) {
+  .side .brand > div:not(.logo) { display: none; }
+}
