@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DEFAULT_CONF = os.environ.get("MC_AGENT_CONF", "/etc/mc-agent.conf")
-UA = "mc-agent/2.0"
+UA = "Mozilla/5.0 (X11; Linux x86_64) mc-agent/2.0"
 TIMEOUT = 20
 
 CONF: dict[str, str] = {}
