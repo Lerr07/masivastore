@@ -215,6 +215,8 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
   background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--ink-2); cursor: pointer;
 }
 .iconbtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; }
+/* Panel menu hamburger hanya ada di ponsel (lihat @media 860px). */
+.mob-menu { display: none; }
 /* Hanya muncul di ponsel (lihat @media 860px). */
 .hamburger { display: none; }
 .avatar {
@@ -844,11 +846,10 @@ textarea.editor {
   }
   /* Sisakan ruang di kanan untuk tombol menu agar ikon tema tidak tertimpa. */
   .side-foot { margin: 0 44px 0 auto; }
-  .side .navgroup.mob-open {
+  .side .navgroup.mob-menu {
     display: flex; flex: 1 0 100%; gap: 1px;
     margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line);
   }
-  .side .navgroup.mob-open .srvlist { display: flex; }
   .srvlist { display: none; }
   .side-foot { border-top: 0; padding: 0; }
   .side-foot .me { display: none; }

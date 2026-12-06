@@ -59,7 +59,7 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
         </div>
       </div>
 
-      <div className={open ? "navgroup mob-open" : "navgroup"} id="mob-nav">
+      <div className="navgroup">
         <div className="lbl">Panel</div>
         {nav.map((item) => (
           <Link
@@ -78,7 +78,7 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
         ))}
       </div>
 
-      <div className={open ? "navgroup mob-open" : "navgroup"}>
+      <div className="navgroup">
         <div className="lbl">Server</div>
         <div className="srvlist">
           {rows.map((row) => (
@@ -136,8 +136,29 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
         </Link>
       </div>
 
-      {/* Ponsel: tombol menu diposisikan absolut di pojok kanan bar atas, jadi
-          ia tidak ikut alur flex (yang berubah saat panel menu terbuka). */}
+      {/* Panel hamburger ponsel: hanya dua pintu yang tidak ada di tabbar bawah
+          (Mods/Plugins dan Backups). Sisanya sudah ada di tabbar. */}
+      {open ? (
+        <div className="navgroup mob-menu" id="mob-nav">
+          <div className="lbl">Kelola</div>
+          {nav
+            .filter((i) => i.href === "/mods" || i.href === "/backups")
+            .map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={active(item.href) ? "nav on" : "nav"}
+                aria-current={active(item.href) ? "page" : undefined}
+                style={{ textDecoration: "none" }}
+              >
+                <span className="ico">
+                  <Icon name={item.icon} />
+                </span>
+                <span>{item.label}</span>
+              </Link>
+            ))}
+        </div>
+      ) : null}
       <button
         type="button"
         className="iconbtn hamburger"
