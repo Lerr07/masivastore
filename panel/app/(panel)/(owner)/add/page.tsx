@@ -14,6 +14,7 @@ export default function NodesPage() {
   const [host, setHost] = useState({ host: "", user: "root", sshPort: "22", password: "" });
   const [ensuring, setEnsuring] = useState(false);
   const [ensureNote, setEnsureNote] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState<string | null>(null);
 
   const ensure = async () => {
     if (!host.host.trim()) return show("IP/host tujuan wajib", "err");
@@ -91,35 +92,48 @@ export default function NodesPage() {
               </li>
             ) : null}
             {nodes.map((n) => (
-              <li key={n.host}>
-                <span className={n.agentUp ? "box ok" : "box"} aria-hidden="true">
-                  {n.agentUp ? "✓" : "×"}
-                </span>
-                <span className="nm">
-                  {n.host}
-                  <br />
-                  <span className="tm">
-                    {n.servers.length === 0
-                      ? "agent siap · belum ada server"
-                      : `${n.servers.length} server · ${n.servers
-                          .map((s) => `${s.name}:${s.port}`)
-                          .join(", ")}`}
+              <li key={n.host} className="node-row">
+                <span className="node-head">
+                    <span className={n.agentUp ? "box ok" : "box"} aria-hidden="true">
+                      {n.agentUp ? "✓" : "×"}
+                    </span>
+                    <span className="nm">
+                      {n.host}
+                      <span className="tm" style={{ marginLeft: 8 }}>
+                        {n.agentUp ? "agent hidup" : "tak terjangkau"}
+                      </span>
+                    </span>
+                    <span className="node-acts">
+                      <NodePorts n={n} onSaved={reload} />
+                      <NodeDetailToggle open={detailOpen === n.host} onToggle={() => setDetailOpen(detailOpen === n.host ? null : n.host)} />
+                      <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
+                        {n.servers.length === 0 ? "Buat server" : "Tambah server"}
+                      </Link>
+                      {n.agentUp ? null : (
+                        <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
+                          Hapus
+                        </button>
+                      )}
+                    </span>
                   </span>
-                </span>
-                <span className="tm" style={{ textAlign: "right" }}>
-                  {n.agentUp ? "agent hidup" : "tak terjangkau"}
-                </span>
-                <Link className="btn ghost" href="/new" style={{ textDecoration: "none" }}>
-                  {n.servers.length === 0 ? "Buat server" : "Tambah server"}
-                </Link>
-                <NodePorts n={n} onSaved={reload} />
-                <NodeDetail n={n} onSaved={reload} />
-                {n.agentUp ? null : (
-                  <button type="button" className="btn ghost" onClick={() => void remove(n.host)}>
-                    Hapus
-                  </button>
-                )}
-              </li>
+                  <span className="node-meta">
+                    {n.domain ? (
+                      <span><span className="k">Domain</span> {n.domain}</span>
+                    ) : null}
+                    <span>
+                      <span className="k">Port</span>{" "}
+                      {(n.ports ?? []).length ? (n.ports ?? []).join(", ") : "—"}
+                    </span>
+                    <span className="sep" aria-hidden="true">·</span>
+                    <span>
+                      <span className="k">Server</span>{" "}
+                      {n.servers.length === 0
+                        ? "belum ada"
+                        : n.servers.map((s) => `${s.name}:${s.port}`).join(", ")}
+                    </span>
+                  </span>
+                  {detailOpen === n.host ? <NodeDetail n={n} onSaved={reload} /> : null}
+                </li>
             ))}
           </ul>
         </div>
@@ -280,11 +294,19 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   );
 }
 
+/** Tombol toggle detail node (di header baris). */
+function NodeDetailToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>
+      {open ? "Tutup detail" : "Detail"}
+    </button>
+  );
+}
+
 /** Detail node: resource, domain, pasangan port listen→publik, daftar server.
  *  Domain & port bisa diubah/hapus langsung di sini (PATCH /api/hosts). */
 function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const { show } = useToast();
-  const [open, setOpen] = useState(false);
   const cap = n.capacity;
   const pairs = n.port_pairs?.length
     ? n.port_pairs
@@ -335,70 +357,74 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   };
 
   return (
-    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
-      <button type="button" className="btn ghost" onClick={() => setOpen((v) => !v)}>
-        {open ? "Tutup detail" : "Detail"}
-      </button>
-      {open ? (
-        <span className="mono" style={{ fontSize: 11.5, textAlign: "left", lineHeight: 1.5 }}>
-          <b>Resource</b>
-          {cap ? (
-            <>
-              <br />CPU {cap.cores} core · RAM {cap.mem_mb} MB
-              <br />terjatah {cap.alloc_mem_mb} MB · CPU {cap.alloc_cpu_pct}%
-              <br />sisa {cap.free_mem_mb} MB · CPU {cap.free_cpu_pct}%
-              <br />disk bebas {cap.disk_gb_free} GB
-            </>
-          ) : (
-            <><br />{n.agentUp ? `tak terbaca — ${n.capacityError ?? "agent lama"}` : "agent tak terjangkau"}</>
-          )}
+    <span className="node-detail">
+      <span className="dk">Resource</span>
+      <span className="dv">
+        {cap ? (
+          <>
+            {cap.cores} core · {cap.mem_mb} MB
+            <br />dialokasikan {cap.alloc_mem_mb} MB · {cap.alloc_cpu_pct}%
+            <br />sisa {cap.free_mem_mb} MB · {cap.free_cpu_pct}%
+            <br />disk bebas {cap.disk_gb_free} GB
+          </>
+        ) : n.agentUp ? (
+          `tak terbaca — ${n.capacityError ?? "agent lama"}`
+        ) : (
+          "agent tak terjangkau"
+        )}
+      </span>
 
-          <br /><b>Domain</b>
-          {editDomain ? (
-            <span className="btns" style={{ gap: 4, marginTop: 2 }}>
-              <input
-                type="text"
-                value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                placeholder="domain.base"
-                aria-label="Domain node"
-                style={{ width: 140 }}
-              />
-              <button type="button" className="p" disabled={busy} onClick={() => void saveDomain()}>Simpan</button>
-              <button type="button" className="ghost" onClick={() => { setEditDomain(false); setDomain(n.domain ?? ""); }}>Batal</button>
+      <span className="dk">Domain</span>
+      <span className="dv">
+        {editDomain ? (
+          <span className="btns" style={{ gap: 4 }}>
+            <input
+              type="text"
+              value={domain}
+              onChange={(e) => setDomain(e.target.value)}
+              placeholder="domain.base"
+              aria-label="Domain node"
+              style={{ width: 150 }}
+            />
+            <button type="button" className="p" disabled={busy} onClick={() => void saveDomain()}>Simpan</button>
+            <button type="button" className="ghost" onClick={() => { setEditDomain(false); setDomain(n.domain ?? ""); }}>Batal</button>
+          </span>
+        ) : (
+          <span className="btns" style={{ gap: 6 }}>
+            <span className="mono">{n.domain || "(belum diset)"}</span>
+            <button type="button" className="btn ghost" onClick={() => setEditDomain(true)}>Ubah</button>
+          </span>
+        )}
+      </span>
+
+      {pairs.length > 0 ? (
+        <>
+          <span className="dk">Port</span>
+          <span className="dv">
+            <span className="ports">
+              {pairs.map(([l, pub]) => (
+                <span key={l} className="port-line">
+                  <span className="mono">{l}{pub !== l ? ` → ${pub}` : ""}</span>
+                  <button type="button" className="btn ghost" disabled={busy} onClick={() => void editPort(l)}>ubah</button>
+                  <button type="button" className="btn ghost" disabled={busy} onClick={() => void delPort(l)}>hapus</button>
+                </span>
+              ))}
             </span>
-          ) : (
-            <>
-              <br />{n.domain || "(belum diset)"}
-              <br />
-              <button type="button" className="btn ghost" onClick={() => setEditDomain(true)}>Ubah domain</button>
-            </>
-          )}
+          </span>
+        </>
+      ) : null}
 
-          <br /><b>Port (listen → publik)</b>
-          {pairs.length === 0 ? (
-            <><br />—</>
-          ) : (
-            pairs.map(([l, pub]) => (
-              <span key={l}>
-                <br />{l}{pub !== l ? ` → ${pub}` : ""}{" "}
-                <button type="button" className="btn ghost" disabled={busy} onClick={() => void editPort(l)}>ubah</button>{" "}
-                <button type="button" className="btn ghost" disabled={busy} onClick={() => void delPort(l)}>hapus</button>
-              </span>
-            ))
-          )}
-
-          <br /><b>Server ({n.servers.length})</b>
-          {n.servers.length === 0 ? (
-            <><br />—</>
-          ) : (
-            n.servers.map((s) => (
-              <span key={s.id}>
-                <br />{s.name}:{s.port}
-              </span>
-            ))
-          )}
-        </span>
+      {n.servers.length > 0 ? (
+        <>
+          <span className="dk">Server</span>
+          <span className="dv">
+            <span className="ports">
+              {n.servers.map((s) => (
+                <span key={s.id} className="mono">{s.name}:{s.port}</span>
+              ))}
+            </span>
+          </span>
+        </>
       ) : null}
     </span>
   );

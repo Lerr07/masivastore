@@ -34,7 +34,7 @@ body.dark {
   --line-2: #3d4a5d;
   --ink: #e9eff8;
   --ink-2: #c8d3e0;
-  --mut: #9dafc2;
+  --mut: #a8b0bd;
   /* Aksen terang: #4f7a35 hanya 3.47:1 di atas panel gelap. Teks/tautan/focus
      memakai versi terang; tombol primer tetap --accent-btn (putih di atasnya 5.04:1). */
   --accent: #a8dd8b;
@@ -348,6 +348,32 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .tasks .box.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 .tasks .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tasks .tm { color: var(--mut); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* node rows: header (status + identitas + aksi) di atas, meta di bawah */
+.tasks .node-row { flex-direction: column; align-items: stretch; gap: 8px; }
+.node-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.node-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.node-meta {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 26px;
+  font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums;
+}
+.node-meta .k { color: var(--ink-2); font-weight: 600; }
+.node-meta .sep { color: var(--line-2); }
+
+/* detail node: grid label → nilai, bukan paragraf */
+.node-detail {
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 14px;
+  margin: 4px 0 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2);
+  font-size: 12px; text-align: left;
+}
+.node-detail .dk { color: var(--mut); font-weight: 600; font-size: 11.5px; padding-top: 2px; white-space: nowrap; }
+.node-detail .dv { min-width: 0; }
+.node-detail .dsec { grid-column: 1 / -1; }
+.node-detail .dsec + .dk, .node-detail .dsec ~ .dk { margin-top: 6px; }
+.node-detail .ports { display: flex; flex-direction: column; gap: 2px; }
+.node-detail .port-line { display: flex; align-items: center; gap: 6px; }
+.node-detail .port-line .mono { color: var(--ink); }
 
 /* ---------- states ---------- */
 .skel {
