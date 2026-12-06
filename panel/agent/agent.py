@@ -396,12 +396,65 @@ def rcon(cmd: str, timeout: float = 6.0) -> str:
     raise RconError("RCON gagal")
 
 
+# BDS 1.26.x tidak punya RCON sama sekali (key `rcon.*` dibuang; tidak ada
+# listener 25575). Konsol dijalankan lewat stdin proses — mekanisme yang sama
+# dipakai Pterodactyl untuk Bedrock. FIFO dibuat sekali per server.
+STDIN_LOCK = threading.Lock()
+
+
+def stdin_fifo() -> Path:
+    return Path(conf("MC_STDIN", "/run/mc-agent/console.sock"))
+
+
+def stdin_open() -> None:
+    fifo = stdin_fifo()
+    if fifo.exists():
+        return
+    with STDIN_LOCK:
+        if fifo.exists():
+            return
+        fifo.parent.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.mkfifo(fifo, 0o600)
+            return
+        # Windows (test lokal): tidak ada FIFO; berkas penanda cukup untuk
+        # memeriksa alur tanpa membangun unit systemd.
+        fifo.touch()
+
+
+def console_send(cmd: str) -> str:
+    """Kirim satu perintah ke stdin BDS. BDS tidak mengirim balasan: keluaran
+    perintah muncul di log server (stdout), jadi panel menampilkannya di sana."""
+    if os.name != "posix":
+        raise ValueError("konsol stdin hanya berlaku di node Linux")
+    stdin_open()
+    with STDIN_LOCK:
+        try:
+            fd = os.open(stdin_fifo(), os.O_WRONLY | os.O_NONBLOCK)
+        except OSError as exc:
+            # Server mati / FIFO belum tersambung: panel harus dapat pesan jelas,
+            # bukan traceback 500.
+            raise ValueError(f"server tidak menerima perintah (stdin {stdin_fifo()}): {exc}") from exc
+        try:
+            os.write(fd, (cmd + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+    return ""
+
+
 def rcon_enabled() -> bool:
-    """Semua loader di sini punya RCON; BDS mengaktifkannya lewat server.properties."""
-    return True
+    """Hanya loader Java punya RCON. BDS: konsol lewat stdin."""
+    return loader() not in {"bedrock", "pnx", "powernukkitx"}
 
 
 def rcon_players() -> tuple[list[str], int | None, str]:
+    if not rcon_enabled():
+        # BDS: daftar pemain hanya ada di log ("There are X/Y players online:").
+        for line in reversed(read_log()):
+            m = re.search(r"There are (\d+)/(\d+) players online", line)
+            if m:
+                return [], int(m.group(2)), ""
+        return [], None, ""
     try:
         out = rcon("list")
     except (RconError, OSError, ValueError) as exc:
@@ -524,6 +577,7 @@ def sample() -> dict:
         "mods": jars,
         "rcon": rcon_enabled() and not rcon_err,
         "rcon_err": rcon_err,
+        "console": "stdin" if loader() in {"bedrock", "pnx", "powernukkitx"} else "rcon",
         "online_mode": props.get("online-mode", "true") == "true",
         "log": read_log(),
     }
@@ -930,8 +984,11 @@ def run_schedule(item: dict) -> None:
     elif kind == "restart":
         run(["systemctl", "restart", service()], timeout=180)
     elif kind == "command":
-        if rcon_enabled():
-            rcon(str(item.get("arg") or ""))
+        arg = str(item.get("arg") or "")
+        if loader() in {"bedrock", "pnx", "powernukkitx"}:
+            console_send(arg)
+        elif rcon_enabled():
+            rcon(arg)
 
 
 def scheduler_loop() -> None:
@@ -988,7 +1045,7 @@ def properties_payload() -> dict:
 LOCKED_PROPS = {
     "server-port": "port dialokasikan node",
     "server-portv6": "port dialokasikan node",
-    "transport": "raknet wajib agar dengar di port alokasi node",
+    "transport": "nethernet wajib untuk BDS 26.50+ (raknet ditolak server)",
     "enable-lan-visibility": "false wajib, kalau true BDS pindah ke 19132/19133",
     "server-ip": "harus kosong agar dengar semua antarmuka",
     "enable-rcon": "dipakai panel untuk konsol & daftar pemain",
@@ -1190,12 +1247,14 @@ def action(body: dict) -> dict:
         if code != 0:
             raise ValueError(out.strip()[-300:] or f"systemctl {kind} gagal")
         return {"output": out.strip() or f"{kind} dikirim"}
-    if kind in {"cmd", "player"} and not rcon_enabled():
+    if kind in {"cmd", "player"} and not rcon_enabled() and loader() not in {"bedrock", "pnx", "powernukkitx"}:
         raise ValueError("server ini tidak punya RCON — perintah konsol tidak bisa dikirim dari panel")
     if kind == "cmd":
         cmd = str(body.get("cmd") or "").strip()
         if not cmd:
             raise ValueError("perintah kosong")
+        if loader() in {"bedrock", "pnx", "powernukkitx"}:
+            return {"output": console_send(cmd)}
         return {"output": rcon(cmd)}
     if kind == "player":
         name = str(body.get("name") or "").strip()
@@ -1203,7 +1262,10 @@ def action(body: dict) -> dict:
         arg = str(body.get("arg") or "").strip()
         if not name or not sub:
             raise ValueError("nama pemain dan sub-perintah wajib")
-        return {"output": rcon(f"{sub} {name} {arg}".strip())}
+        line = f"{sub} {name} {arg}".strip()
+        if loader() in {"bedrock", "pnx", "powernukkitx"}:
+            return {"output": console_send(line)}
+        return {"output": rcon(line)}
     raise ValueError(f"aksi tidak dikenal: {kind}")
 
 
@@ -1224,6 +1286,13 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
     limits += f"MemoryMax={ram_mb}M\n" if ram_mb else ""
     limits += "MemorySwapMax=0\n" if ram_mb else ""
     limits += f"CPUQuota={cpu_pct}%\n" if cpu_pct else ""
+    # BDS: konsol panel = stdin proses (tak ada RCON). FIFO dibuat agent, unit
+    # menyambungkannya sebagai stdin; tanpa baris ini stdin = /dev/null dan
+    # perintah panel tak pernah sampai ke server.
+    stdin = ""
+    if native:
+        fifo = Path(conf("MC_STDIN", "/run/mc-agent/console.sock"))
+        stdin = f"StandardInput={fifo}\nStandardInputMode=fd\n"
     return (
         "[Unit]\n"
         f"Description=Minecraft {name}\n"
@@ -1234,6 +1303,7 @@ def unit_mc_text(name: str, directory: Path, heap_mb: int, ram_mb: int, cpu_pct:
         f"WorkingDirectory={directory}\n"
         f"ExecStart={directory / jar}{jvm} nogui\n"
         f"{limits}"
+        f"{stdin}"
         "Restart=always\n"
         "RestartSec=10\n"
         # 143 = SIGTERM (systemctl stop). Tanpa ini unit ditandai "failed"
@@ -1433,6 +1503,8 @@ def provision(payload: dict) -> dict:
             f"STORAGE_GB={payload.get('storage_gb') or 5}",
             f"BACKUP_DIR=/var/backups/minecraft/{slug}",
             f"LOADER={software}",
+            # BDS: konsol panel lewat stdin (FIFO), bukan RCON.
+            f"MC_STDIN=/run/mc-agent/{slug}.sock",
             "",
         ]),
         encoding="utf-8",
@@ -1486,10 +1558,12 @@ def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[
 def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rcon_pass: str) -> None:
     """server.properties BDS.
 
-    `transport=raknet` + `enable-lan-visibility=false` itu wajib, bukan selera:
-    BDS baru default `nethernet` (WebRTC, bind TCP) dan raknet+lan-visibility
-    memaksa bind ke 19132/19133 — port yang tidak dialokasikan node, jadi server
-    tampak hidup tapi tak pernah dengar di port alokasinya.
+    `transport=nethernet` wajib untuk BDS 26.50+ (raknet ditolak: "NetherNet is
+    the only supported transport type"). NetherNet membuka listener TCP di
+    `server-port` (handshake signaling) lalu UDP per-klien; port alokasi node
+    tetap dipakai, jadi tidak perlu pindah ke 19132.
+    `enable-lan-visibility=false` mencegah server pindah ke port default.
+    BDS tidak punya RCON — konsol panel lewat stdin (lihat unit_mc_text).
     """
     write_props_to(
         directory / "server.properties",
@@ -1498,7 +1572,7 @@ def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rc
             # BDS menolak start kalau server-port == server-portv6 (dua bind di
             # port sama). IPv6 tidak dipakai node, jadi biarkan default 19133.
             "server-portv6": "19133",
-            "transport": "raknet",
+            "transport": "nethernet",
             "enable-lan-visibility": "false",
             "motd": str(payload.get("motd") or name),
             "max-players": str(payload.get("max_players") or 20),

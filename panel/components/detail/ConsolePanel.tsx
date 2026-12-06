@@ -150,7 +150,9 @@ export function ConsolePanel({
         cmd: text,
       });
       const raw = (res.output ?? "").replace(/\r\n/g, "\n").trimEnd();
-      const lines = raw ? raw.split("\n") : ["(perintah dijalankan — tidak ada keluaran)"];
+      // BDS (konsol = stdin) tidak mengirim balasan: perintah selesai tapi
+      // keluarannya baru muncul di log server. Jangan tandai error.
+      const lines = raw ? raw.split("\n") : ["(perintah dikirim ke konsol server)"];
       const gen = genRef.current;
       setEntries((prev) =>
         gen !== genRef.current ? prev : prev.map((e) => (e.eid === eid ? { ...e, pending: false, lines } : e)),
