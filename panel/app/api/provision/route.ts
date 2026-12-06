@@ -3,7 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { authEnabled, requireUser } from "@/lib/auth";
-import { audit, dbAllocPort, dbCreateJob, dbRunningJob } from "@/lib/db";
+import { audit, dbAllocPortPair, dbCreateJob, dbRunningJob } from "@/lib/db";
 import { findHost, findServer } from "@/lib/registry";
 import { startProvisionJob } from "@/lib/provision";
 import type { ServerRecord } from "@/lib/types";
@@ -53,9 +53,12 @@ export async function POST(req: Request) {
       );
     }
     target = { id: `host:${ip}`, name: ip, url: host.url, host: ip, token: host.token, domain: host.domain ?? "" };
-    // Port: pakai port bebas berikutnya dari rentang node bila payload tak minta.
+    // Port: alokasikan pasangan bebas berikutnya dari node bila payload tak minta.
     if (!payload.port) {
-      payload.port = dbAllocPort(ip);
+      const pair = dbAllocPortPair(ip);
+      if (!pair) return NextResponse.json({ error: "port node penuh" }, { status: 409 });
+      payload.port = pair.port;
+      payload.public_port = pair.public_port;
     }
   } else {
     target = await findServer(String(body.target ?? ""));

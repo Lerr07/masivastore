@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { authEnabled, requireUser } from "@/lib/auth";
 import { callAgent } from "@/lib/agent";
-import { audit, dbAllocPort, dbDeleteHost, dbSetHostPorts } from "@/lib/db";
+import { audit, dbAllocPortPair, dbDeleteHost, dbSetHostPorts } from "@/lib/db";
 import { listHosts, listServers } from "@/lib/registry";
 import type { AgentStatus, NodeCapacity, NodeView } from "@/lib/types";
 
@@ -90,6 +90,7 @@ export async function GET() {
         capacityError,
         domain: h.domain ?? "",
         ports: h.ports ?? [],
+        port_pairs: h.port_pairs ?? [],
         servers: serverStatuses
           .get(h.host)
           ?.map((st) => ({
@@ -114,19 +115,24 @@ export async function PATCH(req: Request) {
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   if (me.role !== "owner") return NextResponse.json({ error: "khusus pemilik panel" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { host?: string; domain?: string; ports?: number[] };
+  const body = (await req.json().catch(() => ({}))) as { host?: string; domain?: string; ports?: number[]; port_pairs?: Array<[number, number]> };
   const ip = String(body.host ?? "").trim();
   const domain = String(body.domain ?? "").trim().toLowerCase();
   const ports = Array.isArray(body.ports)
     ? [...new Set(body.ports.map(Number).filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535))]
     : [];
+  const portPairs = Array.isArray(body.port_pairs)
+    ? body.port_pairs
+        .map((p) => [Number(p[0]), Number(p[1])] as [number, number])
+        .filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && a >= 1 && b >= 1 && a <= 65535 && b <= 65535)
+    : [];
   if (!ip) return NextResponse.json({ error: "host wajib" }, { status: 400 });
   if (domain && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
     return NextResponse.json({ error: "domain tidak valid" }, { status: 400 });
   }
-  dbSetHostPorts(ip, domain, ports);
-  audit("host.ports", ip, "ok", { domain, ports });
-  return NextResponse.json({ ok: true, domain, ports });
+  dbSetHostPorts(ip, domain, ports, portPairs);
+  audit("host.ports", ip, "ok", { domain, ports, port_pairs: portPairs });
+  return NextResponse.json({ ok: true, domain, ports, port_pairs: portPairs });
 }
 
 /** POST /api/hosts/alloc-port — port bebas berikutnya pada rentang node. */
@@ -137,9 +143,9 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => ({}))) as { host?: string };
   const ip = String(body.host ?? "").trim();
-  const port = dbAllocPort(ip);
-  if (!port) return NextResponse.json({ error: "rentang port penuh" }, { status: 409 });
-  return NextResponse.json({ ok: true, port });
+  const pair = dbAllocPortPair(ip);
+  if (!pair) return NextResponse.json({ error: "port node penuh" }, { status: 409 });
+  return NextResponse.json({ ok: true, ...pair });
 }
 
 // DELETE /api/hosts?host=<ip> — buang node dari registry.

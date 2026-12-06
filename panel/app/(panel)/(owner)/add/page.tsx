@@ -221,12 +221,13 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [domain, setDomain] = useState(n.domain ?? "");
   const [ports, setPorts] = useState<number[]>(n.ports ?? []);
+  const [pairs, setPairs] = useState<Array<[number, number]>>(n.port_pairs ?? []);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
     setBusy(true);
     try {
-      await jpost("/api/hosts", { host: n.host, domain, ports });
+      await jpost("/api/hosts", { host: n.host, domain, ports, port_pairs: pairs });
       show("domain & port node disimpan");
       setOpen(false);
       onSaved();
@@ -257,17 +258,34 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
       <input
         type="text"
         value={ports.join(", ")}
-        onChange={(e) =>
-          setPorts(
-            e.target.value
-              .split(",")
-              .map((s) => Number(s.trim()))
-              .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535),
-          )
-        }
-        placeholder="25565, 25566, 25567"
-        aria-label="Daftar port"
-        style={{ width: 170 }}
+        onChange={(e) => {
+          const list = e.target.value
+            .split(",")
+            .map((s) => Number(s.trim()))
+            .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535);
+          setPorts(list);
+          setPairs(list.map((p) => {
+            const old = pairs.find(([a]) => a === p);
+            return old ?? [p, p];
+          }));
+        }}
+        placeholder="listen: 22702, 22703"
+        aria-label="Port listen"
+        style={{ width: 150 }}
+      />
+      <input
+        type="text"
+        value={pairs.map(([, pub]) => pub).join(", ")}
+        onChange={(e) => {
+          const pubs = e.target.value
+            .split(",")
+            .map((s) => Number(s.trim()))
+            .filter((p) => Number.isInteger(p) && p > 0 && p <= 65535);
+          setPairs(ports.map((p, i) => [p, pubs[i] ?? p]));
+        }}
+        placeholder="publik: 30064, 30065"
+        aria-label="Port publik"
+        style={{ width: 150 }}
       />
       <button type="button" className="p" disabled={busy} onClick={() => void save()}>
         {busy ? "…" : "Simpan"}

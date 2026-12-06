@@ -91,6 +91,8 @@ export type HostRecord = {
   domain?: string;
   /** Daftar port yang ditawarkan wizard untuk server baru di node ini. */
   ports?: number[];
+  /** Pasangan [listen, publik] (NAT); kosong = listen=publik. */
+  port_pairs?: Array<[number, number]>;
 };
 
 export type NodeView = {
@@ -100,6 +102,8 @@ export type NodeView = {
   domain?: string;
   /** Daftar port yang ditawarkan wizard. */
   ports?: number[];
+  /** Pasangan [listen, publik] (NAT); kosong = listen=publik. */
+  port_pairs?: Array<[number, number]>;
   /** Tidak ada = agent versi lama (belum punya /node) atau gagal baca. */
   capacity?: NodeCapacity;
   capacityError?: string;

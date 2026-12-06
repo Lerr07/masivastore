@@ -1403,13 +1403,11 @@ def provision(payload: dict) -> dict:
     ram_mb = int(payload.get("ram_mb") or heap_mb + 768)
     cpu_pct = int(payload.get("cpu_pct") or 0)
     mc_port = int(payload.get("port") or (PNX_DEFAULT_PORT if software == "bedrock" else 25565))
+    public_port = int(payload.get("public_port") or 0) or None
     skipped: list[str] = []
-    # Wizard menjanjikan port yang sudah dipakai digeser otomatis — dulu hanya teks.
-    requested_port = mc_port
-    while port_busy(mc_port, software) and mc_port < requested_port + 100:
-        mc_port += 1
-    if mc_port != requested_port:
-        skipped.append(f"port {requested_port} dipakai, memakai {mc_port}")
+    # Port listen sudah dialokasikan node (unik per server) — jangan digeser lagi.
+    if port_busy(mc_port, software):
+        skipped.append(f"port {mc_port} dipakai")
     if software == "bedrock" and not version:
         raise ValueError("versi bedrock wajib (contoh: 3.0.6)")
 
@@ -1458,7 +1456,7 @@ def provision(payload: dict) -> dict:
             f"MC_DIR={directory}",
             f"MC_NAME={name}",
             f"MC_PORT={mc_port}",
-            f"PUBLIC_PORT={payload.get('public_port') or ''}",
+            f"PUBLIC_PORT={public_port or ''}",
             f"MC_VERSION={version}",
             f"SLUG={slug}",
             f"SERVICE={svc}",

@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS orders (
 CREATE TABLE IF NOT EXISTS node_ports (
   host    TEXT NOT NULL,
   port    INTEGER NOT NULL,
+  public_port INTEGER,
   in_use  INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (host, port)
 );
@@ -223,6 +224,10 @@ function migrate(db: Db) {
   const hostCols = (db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }>).map((c) => c.name);
   if (!hostCols.includes("domain")) db.exec("ALTER TABLE hosts ADD COLUMN domain TEXT");
   if (!hostCols.includes("ports")) db.exec("ALTER TABLE hosts ADD COLUMN ports TEXT NOT NULL DEFAULT '[]'");
+  // Pasangan port listen→publik (NAT). Kosong = listen=publik.
+  if (!hostCols.includes("port_pairs")) db.exec("ALTER TABLE hosts ADD COLUMN port_pairs TEXT NOT NULL DEFAULT '[]'");
+  const npCols = (db.prepare("PRAGMA table_info(node_ports)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!npCols.includes("public_port")) db.exec("ALTER TABLE node_ports ADD COLUMN public_port INTEGER");
 }
 
 function open(): Db {
@@ -320,7 +325,7 @@ export function dbDeleteServer(id: string): boolean {
 
 // ---------- hosts ----------
 
-type HostRowDb = { ip: string; url: string; token: string; created_at: string; domain: string | null; ports: string };
+type HostRowDb = { ip: string; url: string; token: string; created_at: string; domain: string | null; ports: string; port_pairs: string };
 
 function hostPorts(raw: string): number[] {
   try {
@@ -331,45 +336,62 @@ function hostPorts(raw: string): number[] {
   }
 }
 
+/** Pasangan [listen, publik]; listen==publik bila pasangan tak ada. */
+function hostPairs(row: HostRowDb): Array<[number, number]> {
+  try {
+    const v = JSON.parse(row.port_pairs) as unknown;
+    if (Array.isArray(v)) return (v as Array<[number, number]>) ?? [];
+  } catch {
+    /* pasangan kosong = listen=publik */
+  }
+  return hostPorts(row.ports).map((p) => [p, p]);
+}
+
 export function dbListHosts(): HostRecord[] {
   const rows = getDb().prepare("SELECT * FROM hosts ORDER BY ip ASC").all() as HostRowDb[];
-  return rows.map((r) => ({ host: r.ip, url: r.url, token: r.token, domain: r.domain ?? "", ports: hostPorts(r.ports) }));
+  return rows.map((r) => ({ host: r.ip, url: r.url, token: r.token, domain: r.domain ?? "", ports: hostPorts(r.ports), port_pairs: hostPairs(r) }));
 }
 
 export function dbFindHost(ip: string): HostRecord | null {
   const row = getDb().prepare("SELECT * FROM hosts WHERE ip = ?").get(ip) as HostRowDb | undefined;
-  return row ? { host: row.ip, url: row.url, token: row.token, domain: row.domain ?? "", ports: hostPorts(row.ports) } : null;
+  return row ? { host: row.ip, url: row.url, token: row.token, domain: row.domain ?? "", ports: hostPorts(row.ports), port_pairs: hostPairs(row) } : null;
 }
 
 export function dbUpsertHost(host: HostRecord): void {
   getDb()
     .prepare(
-      `INSERT INTO hosts (ip, url, token, created_at, domain, ports) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO hosts (ip, url, token, created_at, domain, ports, port_pairs) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(ip) DO UPDATE SET url = excluded.url, token = excluded.token`,
     )
-    .run(host.host, host.url, host.token, new Date().toISOString(), host.domain ?? "", JSON.stringify(host.ports ?? []));
+    .run(host.host, host.url, host.token, new Date().toISOString(), host.domain ?? "", JSON.stringify(host.ports ?? []), JSON.stringify(host.port_pairs ?? []));
 }
 
 /** Setel domain + daftar port node (dipakai wizard untuk server baru di node itu). */
-export function dbSetHostPorts(ip: string, domain: string, ports: number[]): void {
-  getDb().prepare("UPDATE hosts SET domain = ?, ports = ? WHERE ip = ?").run(domain.trim(), JSON.stringify(ports), ip);
+export function dbSetHostPorts(ip: string, domain: string, ports: number[], portPairs: Array<[number, number]>): void {
+  getDb().prepare("UPDATE hosts SET domain = ?, ports = ?, port_pairs = ? WHERE ip = ?").run(domain.trim(), JSON.stringify(ports), JSON.stringify(portPairs), ip);
 }
 
 // ---------- alokasi port per node ----------
 
-/** Port pertama dari daftar node yang belum terpakai; mencatatnya. */
-export function dbAllocPort(host: string): number | null {
+/** Pasangan [listen, publik] bebas pertama dari node; mencatatnya. */
+export function dbAllocPortPair(host: string): { port: number; public_port: number } | null {
   const node = dbFindHost(host);
   if (!node) return null;
   const used = new Set(
     (getDb().prepare("SELECT port FROM node_ports WHERE host = ? AND in_use = 1").all(host) as Array<{ port: number }>).map((r) => r.port),
   );
-  for (const p of node.ports ?? []) {
-    if (used.has(p)) continue;
-    getDb().prepare("INSERT OR IGNORE INTO node_ports (host, port, in_use) VALUES (?, ?, 1)").run(host, p);
-    return p;
+  const pairs = node.port_pairs?.length ? node.port_pairs : (node.ports ?? []).map((p): [number, number] => [p, p]);
+  for (const [listen, pub] of pairs) {
+    if (used.has(listen)) continue;
+    getDb().prepare("INSERT OR IGNORE INTO node_ports (host, port, public_port, in_use) VALUES (?, ?, ?, 1)").run(host, listen, pub);
+    return { port: listen, public_port: pub };
   }
   return null;
+}
+
+/** Port listen bebas berikutnya (tanpa pasangan publik). */
+export function dbAllocPort(host: string): number | null {
+  return dbAllocPortPair(host)?.port ?? null;
 }
 
 /** Tandai port tidak terpakai lagi (server dihapus). */
