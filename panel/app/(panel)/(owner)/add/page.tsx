@@ -232,118 +232,166 @@ function NodePortsToggle({ open, onToggle }: { open: boolean; onToggle: () => vo
   );
 }
 
-/** Domain dasar + pasangan port node — dipakai wizard untuk server baru di node ini. */
+/** Rentang "25565" atau "25565-25570" → daftar port; null kalau tidak valid. */
+function expandPorts(s: string): number[] | null {
+  const t = s.trim();
+  if (!t) return null;
+  const m = t.match(/^(\d{1,5})\s*(?:[-–]\s*(\d{1,5}))?$/);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = m[2] ? Number(m[2]) : a;
+  if (!(a > 0 && b > 0 && a <= 65535 && b <= 65535) || b < a || b - a > 255) return null;
+  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+}
+
+/** Domain + alokasi port node, pola Pterodactyl: tabel alokasi + form assign. */
 function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   const { show } = useToast();
   const [domain, setDomain] = useState(n.domain ?? "");
-  const start = n.port_pairs?.length ? n.port_pairs : (n.ports ?? []).map((p): [number, number] => [p, p]);
-  // String, bukan number: baris kosong harus bisa diketik dari nol.
-  const [rows, setRows] = useState(() => start.map(([l, p]) => ({ listen: String(l), pub: String(p) })));
+  const [listenIn, setListenIn] = useState("");
+  const [pubIn, setPubIn] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const num = (s: string): number | null => {
-    const v = Number(s.trim());
-    return Number.isInteger(v) && v > 0 && v <= 65535 ? v : null;
-  };
-  const setRow = (i: number, key: "listen" | "pub", v: string) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
+  const pairs: Array<[number, number]> = n.port_pairs?.length
+    ? n.port_pairs
+    : (n.ports ?? []).map((p): [number, number] => [p, p]);
 
-  const save = async () => {
-    const pairs = rows
-      .map((r): [number, number] | null => {
-        const l = num(r.listen);
-        // Public kosong = pakai port listen apa adanya (tanpa NAT).
-        return l === null ? null : [l, num(r.pub) ?? l];
-      })
-      .filter((p): p is [number, number] => p !== null);
-    const seen = new Set<number>();
-    for (const [l] of pairs) {
-      if (seen.has(l)) return show(`port ${l} dobel`, "err");
-      seen.add(l);
-    }
+  const persist = async (nextDomain: string, nextPairs: Array<[number, number]>) => {
     setBusy(true);
     try {
       /* PATCH, bukan POST: POST /api/hosts mengalokasikan port berikutnya
          (alloc-port), jadi form ini dulu selalu berakhir "port node penuh". */
-      await jpatch("/api/hosts", { host: n.host, domain, ports: pairs.map(([l]) => l), port_pairs: pairs });
-      show("domain & port node disimpan");
+      await jpatch("/api/hosts", {
+        host: n.host,
+        domain: nextDomain,
+        ports: nextPairs.map(([l]) => l),
+        port_pairs: nextPairs,
+      });
       onSaved();
+      return true;
     } catch (e) {
       show(`gagal: ${(e as Error).message}`, "err");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
+  const assign = async () => {
+    const ls = expandPorts(listenIn);
+    if (!ls) return show("port tidak valid — isi 25565 atau 25565-25570", "err");
+    const ps = pubIn.trim() ? expandPorts(pubIn) : null;
+    if (pubIn.trim() && !ps) return show("public port tidak valid", "err");
+    if (ps && ps.length !== 1 && ps.length !== ls.length)
+      return show("jumlah public harus 1 atau sama dengan jumlah listen", "err");
+    const clash = ls.find((l) => pairs.some(([p]) => p === l));
+    if (clash) return show(`port ${clash} sudah dialokasikan`, "err");
+    const add = ls.map((l, i): [number, number] => [l, ps ? (ps.length === 1 ? ps[0] : ps[i]) : l]);
+    if (await persist(domain, [...pairs, ...add])) {
+      setListenIn("");
+      setPubIn("");
+      show(`${add.length} alokasi ditambahkan`);
+    }
+  };
+
+  const editPort = async (listen: number) => {
+    const cur = pairs.find(([l]) => l === listen)!;
+    const raw = window.prompt(`Port ${listen} — listen → publik:`, `${cur[0]} → ${cur[1]}`);
+    if (raw == null) return;
+    const nums = raw.split(/[^0-9]+/).map(Number).filter((x) => x > 0 && x <= 65535);
+    if (nums.length === 0) return show("port tidak valid", "err");
+    // Public lama dipertahankan bila hanya listen yang diubah: port eksternal
+    // server yang sedang jalan tidak boleh ikut berpindah.
+    const next: [number, number] = [nums[0], nums[1] ?? cur[1]];
+    if (pairs.some(([l]) => l === next[0]) ) return show(`port ${next[0]} sudah dipakai`, "err");
+    // map(), bukan filter+append: posisi baris tidak meloncat ke bawah.
+    if (await persist(domain, pairs.map((p) => (p === cur ? next : p)))) show("alokasi diperbarui");
+  };
+
+  const delPort = async (listen: number) => {
+    if (!window.confirm(`Hapus alokasi port ${listen}?`)) return;
+    if (await persist(domain, pairs.filter(([l]) => l !== listen))) show(`alokasi ${listen} dihapus`);
+  };
+
+  const saveDomain = async () => {
+    if (await persist(domain.trim().toLowerCase(), pairs)) show("domain node disimpan");
+  };
+
   return (
     <span className="node-detail node-form">
-      <span className="dsec hint">Public kosong = sama dengan listen. Baris tanpa listen diabaikan.</span>
-      <span className="dk">Domain</span>
-      <span className="dv">
-        <input
-          type="text"
-          value={domain}
-          onChange={(e) => setDomain(e.target.value)}
-          placeholder="domain.base"
-          aria-label="Domain node"
-        />
-      </span>
       <span className="dsec">
-        <table className="port-table">
-          <thead>
-            <tr>
-              <th>Listen port</th>
-              <th>Public port</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                <td>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={r.listen}
-                    onChange={(e) => setRow(i, "listen", e.target.value)}
-                    placeholder="22702"
-                    aria-label={`Listen port baris ${i + 1}`}
-                  />
-                </td>
-                <td>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={r.pub}
-                    onChange={(e) => setRow(i, "pub", e.target.value)}
-                    placeholder={r.listen || "30064"}
-                    aria-label={`Public port baris ${i + 1}`}
-                  />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn ghost d"
-                    aria-label={`Hapus baris ${i + 1}`}
-                    onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-                  >
-                    ×
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <span className="btns" style={{ marginTop: 8 }}>
-          <button type="button" className="btn ghost" onClick={() => setRows((rs) => [...rs, { listen: "", pub: "" }])}>
-            + Baris
+        <span className="form-row">
+          <span className="dk">Domain</span>
+          <input
+            type="text"
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+            placeholder="domain.base"
+            aria-label="Domain node"
+          />
+          <button type="button" className="p" disabled={busy} onClick={() => void saveDomain()}>
+            Simpan
           </button>
         </span>
       </span>
-      <span className="dsec btns" style={{ marginTop: 10 }}>
-        <button type="button" className="p" disabled={busy} onClick={() => void save()}>
-          {busy ? "Menyimpan…" : "Simpan"}
-        </button>
+
+      <span className="dsec">
+        <span className="sect">Alokasi terpasang</span>
+        {pairs.length === 0 ? (
+          <span className="mut" style={{ fontSize: 12 }}>belum ada alokasi</span>
+        ) : (
+          <table className="port-table">
+            <thead>
+              <tr>
+                <th>Port</th>
+                <th>Publik</th>
+                <th className="acts">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pairs.map(([l, p]) => (
+                <tr key={l}>
+                  <td className="mono">{l}</td>
+                  <td className="mono">{p === l ? "—" : p}</td>
+                  <td className="acts">
+                    <button type="button" className="btn ghost" disabled={busy} onClick={() => void editPort(l)}>
+                      ubah
+                    </button>
+                    <button type="button" className="btn ghost d" disabled={busy} onClick={() => void delPort(l)}>
+                      hapus
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </span>
+
+      <span className="dsec">
+        <span className="sect">Tambah alokasi</span>
+        <span className="assign-row">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={listenIn}
+            onChange={(e) => setListenIn(e.target.value)}
+            placeholder="25565 atau 25565-25570"
+            aria-label="Port listen baru"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            value={pubIn}
+            onChange={(e) => setPubIn(e.target.value)}
+            placeholder="publik (opsional)"
+            aria-label="Port publik baru"
+          />
+          <button type="button" className="p" disabled={busy || !listenIn.trim()} onClick={() => void assign()}>
+            Tambah
+          </button>
+        </span>
+        <span className="hint">Tanpa public = port sama. Rentang "25565-25570" menambah tiap port.</span>
       </span>
     </span>
   );

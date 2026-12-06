@@ -387,29 +387,26 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .node-detail .port-line .mono { color: var(--ink); }
 .node-form input { width: 100%; max-width: 320px; }
 .node-form .hint { color: var(--mut); font-size: 11.5px; margin-bottom: 2px; }
+/* Judul bagian di dalam panel — memisahkan "lihat alokasi" dari "tambah". */
+.node-form .sect {
+  display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--mut); margin: 0 0 6px;
+}
+.node-form .form-row, .node-form .assign-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.node-form .form-row .dk { padding-top: 0; }
+.node-form .assign-row input { max-width: 175px; }
+.node-form .dsec + .dsec { margin-top: 14px; }
 /* Pasangan listen/public sebagai tabel: satu baris = satu pasangan, tanpa
    aturan "urutan sejajar" yang harus dihitung sendiri oleh pengguna. */
-.node-form .port-table { border-collapse: collapse; width: max-content; }
+.node-form .port-table { border-collapse: collapse; width: max-content; max-width: 100%; }
 .node-form .port-table th {
   text-align: left; font-size: 11.5px; font-weight: 600; color: var(--mut);
-  padding: 0 8px 4px 0; background: none; border: 0;
+  padding: 0 10px 4px 0; background: none; border: 0;
 }
-.node-form .port-table td { padding: 2px 8px 2px 0; border: 0; vertical-align: middle; }
+.node-form .port-table td { padding: 4px 10px 4px 0; border: 0; vertical-align: middle; }
 .node-form .port-table tr:last-child td { border: 0; }
-.node-form .port-table input { max-width: 130px; }
-.node-form .port-table td:last-child { width: 32px; padding-right: 0; }
-.node-form .port-table td:last-child button { width: 32px; height: 32px; padding: 0; line-height: 1; font-size: 15px; }
-/* Tombol hapus baris harus persegi, bukan 33×33 hasil padding teks. */
-@media (pointer: coarse) {
-  .node-form .port-table td:last-child { width: 44px; }
-  .node-form .port-table td:last-child button { width: 40px; height: 40px; }
-}
-/* Di ponsel tabel max-content (309px) lebih lebar dari panel (268px);
-   biarkan kolom menyusut agar input tetap di dalam bingkai. */
-@media (max-width: 520px) {
-  .node-form .port-table { width: 100%; }
-  .node-form .port-table input { max-width: none; }
-}
+.node-form .port-table td.acts { width: 1%; white-space: nowrap; padding-right: 0; }
+.node-form .port-table td.acts button { font-size: 12px; padding: 4px 7px; }
 /* Input 30px nyaman untuk tetikus, tetapi di layar sentuh jari perlu 40px. */
 @media (pointer: coarse) {
   .node-form input { min-height: 40px; }
