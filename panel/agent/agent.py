@@ -1532,6 +1532,34 @@ def provision(payload: dict) -> dict:
     }
 
 
+def get_free_rcon_port(start: int = 25575) -> int:
+    """Port RCON unik per server Java: satu node bisa punya banyak server.
+
+    Port yang sudah tertulis di conf lain dilewati, lalu dicek apakah benar-benar
+    bisa bind (server lama mungkin memakai port tanpa jejak conf yang terbaca).
+    """
+    taken: set[int] = set()
+    for path in Path("/etc").glob("mc-agent*.conf"):
+        for line in path.read_text(errors="replace").splitlines():
+            if line.startswith("RCON_PORT="):
+                try:
+                    taken.add(int(line.split("=", 1)[1].strip()))
+                except ValueError:
+                    pass
+    port = start
+    while port in taken or port > 65535:
+        port += 1
+        if port > 65535:
+            raise ValueError("port RCON habis")
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                port += 1
+
+
 def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[str, str]:
     props = {
         "motd": str(payload.get("motd") or name),
@@ -1544,7 +1572,7 @@ def build_props(name: str, mc_port: int, rcon_pass: str, payload: dict) -> dict[
         "online-mode": "true" if payload.get("online_mode", True) else "false",
         "white-list": "true" if payload.get("whitelist") else "false",
         "enable-rcon": "true",
-        "rcon.port": "25575",
+        "rcon.port": str(get_free_rcon_port()),
         "rcon.password": rcon_pass,
         "enable-command-block": "true",
         "level-name": "world",
@@ -1585,7 +1613,7 @@ def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rc
             "level-name": "world",
             "level-seed": str(payload.get("seed") or ""),
             "enable-rcon": "true",
-            "rcon.port": "25575",
+            "rcon.port": str(get_free_rcon_port()),
             "rcon.password": rcon_pass,
             "server-authoritative-movement": "server-auth",
         },
