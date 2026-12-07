@@ -9,6 +9,8 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { ago } from "@/lib/format";
+import { planById, rupiah } from "@/lib/plans";
 
 type Order = {
   id: number;
@@ -26,14 +28,33 @@ type Order = {
   created_at: string;
 };
 
+const STATUS_LABEL: Record<Order["status"], string> = {
+  pending: "menunggu",
+  provisioning: "dibuat…",
+  active: "aktif",
+  failed: "gagal",
+  rejected: "ditolak",
+};
+
+function planLabel(o: Order): string {
+  const p = planById(o.plan);
+  return p ? `${p.name} · ${rupiah(p.price_idr)}` : o.plan;
+}
+
 export default function OrdersPage() {
   const { data, error, loading, reload } = useFetch<{ orders?: Order[] }>("/api/orders");
   const { show } = useToast();
   const [busy, setBusy] = useState<number | null>(null);
 
-  const orders = data?.orders ?? [];
+  const orders = (data?.orders ?? []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
   const pending = orders.filter((o) => o.status === "pending");
   const others = orders.filter((o) => o.status !== "pending");
+  const failed = others.filter((o) => o.status === "failed");
+  const failedByError = new Map<string, number>();
+  for (const o of failed) {
+    const k = o.error ?? "provisioning gagal";
+    failedByError.set(k, (failedByError.get(k) ?? 0) + 1);
+  }
 
   const act = async (o: Order, op: "approve" | "reject") => {
     if (busy) return;
@@ -77,7 +98,7 @@ export default function OrdersPage() {
                 <div style={{ minWidth: 0 }}>
                   <b>{o.server_name}</b>
                   <div className="mut" style={{ fontSize: 11.5 }}>
-                    #{o.id} · {o.plan} · {o.loader} {o.mc_version} · pemesan: {o.username ?? `uid ${o.user_id}`}
+                    #{o.id} · {planLabel(o)} · {o.loader} {o.mc_version} · {ago(o.created_at)} · pemesan: {o.username ?? `uid ${o.user_id}`}
                   </div>
                   {o.note ? <div style={{ fontSize: 12.5 }}>“{o.note}”</div> : null}
                 </div>
@@ -95,6 +116,18 @@ export default function OrdersPage() {
         )}
       </Panel>
 
+      {failed.length > 1 ? (
+        <div className="banner err" role="status">
+          <span>
+            {failed.length} pesanan gagal dibuat
+            {failedByError.size === 1
+              ? ` — semuanya ${[...failedByError.keys()][0]}.`
+              : ""}{" "}
+            Saldo gagal selalu dikembalikan otomatis.
+          </span>
+        </div>
+      ) : null}
+
       <Panel title="Riwayat" sub={`${others.length} pesanan`}>
         {others.length === 0 ? (
           <div className="pad">
@@ -107,13 +140,17 @@ export default function OrdersPage() {
                 <div style={{ minWidth: 0 }}>
                   <b>{o.server_name}</b>
                   <div className="mut" style={{ fontSize: 11.5 }}>
-                    #{o.id} · {o.plan} · {o.username ?? `uid ${o.user_id}`}
+                    #{o.id} · {planLabel(o)} · {ago(o.created_at)} · {o.username ?? `uid ${o.user_id}`}
                     {o.server_id ? ` · server ${o.server_id}` : ""}
                   </div>
-                  {o.error ? <div style={{ fontSize: 11.5, color: "var(--bad)" }}>{o.error}</div> : null}
+                  {o.error ? (
+                    <div style={{ fontSize: 11.5, color: "var(--bad)" }}>
+                      {o.error} · saldo sudah dikembalikan
+                    </div>
+                  ) : null}
                 </div>
                 <span className={`chip ${o.status === "active" ? "ok" : o.status === "failed" || o.status === "rejected" ? "bad" : ""}`}>
-                  {o.status}
+                  {STATUS_LABEL[o.status]}
                 </span>
               </li>
             ))}

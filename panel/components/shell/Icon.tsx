@@ -15,6 +15,7 @@ const PATHS: Record<string, string> = {
   cart: "M4 5h2l2.4 10.2A2 2 0 0 0 10.3 17H18M4 5l1.2-2H8M18 17H10.3M9 20h.01M17 20h.01",
   inbox: "M3 13h5l1.5 3h5L16 13h5M3 13l2.6-7.2A2 2 0 0 1 7.5 4.5h9a2 2 0 0 1 1.9 1.3L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   wallet: "M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1H5.5M3 7.5V17a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M20 8v9M16 12.5h.01",
+  warn: "M10.7 3.4 2.6 19a2 2 0 0 0 1.8 3h15.2a2 2 0 0 0 1.8-3L13.3 3.4a2 2 0 0 0-2.6 0zM12 9v4.5M12 17.2h.01",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS | string }) {

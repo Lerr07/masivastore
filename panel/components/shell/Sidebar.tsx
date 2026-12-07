@@ -16,7 +16,6 @@ const NAV = [
   { href: "/servers", label: "Servers", icon: "servers" },
   { href: "/mods", label: "Mods / Plugins", icon: "mods" },
   { href: "/backups", label: "Backups", icon: "backups" },
-  { href: "/new", label: "Buat server", icon: "plus" },
   { href: "/add", label: "Node", icon: "agent" },
   { href: "/account", label: "Akun saya", icon: "user" },
   { href: "/order", label: "Sewa server", icon: "cart" },

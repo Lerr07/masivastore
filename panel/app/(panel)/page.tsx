@@ -7,6 +7,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useServers } from "@/components/providers/ServersProvider";
 import { MachinesPanel } from "@/components/dashboard/MachinesPanel";
+import { LedgerPanel } from "@/components/dashboard/LedgerPanel";
 import { RecentBackups } from "@/components/dashboard/RecentBackups";
 import { ServerTable } from "@/components/dashboard/ServerTable";
 import { SummaryStrip } from "@/components/dashboard/SummaryStrip";
@@ -62,10 +63,13 @@ export default function DashboardPage() {
       </Panel>
 
       {role === "owner" ? (
-        <div className="cols">
-          <RecentBackups />
-          <MachinesPanel />
-        </div>
+        <>
+          <div className="cols">
+            <RecentBackups />
+            <MachinesPanel />
+          </div>
+          <LedgerPanel />
+        </>
       ) : (
         <RecentBackups />
       )}

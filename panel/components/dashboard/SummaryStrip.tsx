@@ -12,7 +12,7 @@ import { Sparkline } from "./Sparkline";
 const MAX_SAMPLES = 40;
 
 export function SummaryStrip() {
-  const { rows, metrics } = useServers();
+  const { rows, metrics, lastAt } = useServers();
   const s = summarize(rows, metrics);
   const [hist, setHist] = useState<number[]>([]);
 
@@ -40,11 +40,27 @@ export function SummaryStrip() {
   const series = hist.length >= 2 ? hist : windows;
   const label = hist.length >= 2 ? `TPS · ${hist.length} polling terakhir` : "TPS · 1m / 5m / 15m";
 
+  // Ticker 1 dtk supaya "diperbarui N dtk lalu" bergerak sendiri tanpa re-poll.
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const freshSec = lastAt ? Math.max(0, Math.floor((Date.now() - lastAt) / 1000)) : null;
+  const allUp = s.total > 0 && s.up === s.total;
+  const line = s.total
+    ? allUp
+      ? `Rack tenang · ${s.up}/${s.total} hidup${freshSec !== null ? ` · diperbarui ${freshSec} dtk lalu` : ""}`
+      : `${s.up}/${s.total} hidup · ${s.total - s.up} butuh perhatian${freshSec !== null ? ` · diperbarui ${freshSec} dtk lalu` : ""}`
+    : "Belum ada server terdaftar";
+
   return (
-    <div className="strip">
+    <>
+      <p className={allUp || !s.total ? "sumline" : "sumline warn"}>{line}</p>
+      <div className="strip">
       <div className="stat">
         <span>Server hidup</span>
-        <b>{s.total ? `${s.up}/${s.total}` : DASH}</b>
+        <b className={!s.total ? "" : s.up < s.total ? "down" : "up"}>{s.total ? `${s.up}/${s.total}` : DASH}</b>
       </div>
       <div className="stat">
         <span>Pemain online</span>
@@ -70,6 +86,7 @@ export function SummaryStrip() {
         <span>{label}</span>
         <Sparkline values={series} />
       </div>
-    </div>
+      </div>
+    </>
   );
 }

@@ -223,14 +223,6 @@ export default function LoginPage() {
         </aside>
 
         <form className="login-body" onSubmit={submit} aria-busy={busy} noValidate>
-          <div className="brand">
-            <img src="/brand/logo-88.png" alt="" width={40} height={40} style={{ width: "40px", height: "40px" }} />
-            <div>
-              <b>MasivaStore</b>
-              <small>{daftar ? "buat akun, kelola servermu" : "masuk untuk mengelola server"}</small>
-            </div>
-          </div>
-
           <div className="login-tabs" role="tablist" aria-label="Masuk atau daftar">
             <button
               type="button"
@@ -279,7 +271,7 @@ export default function LoginPage() {
               inputMode="email"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="nama@domain.com"
+              placeholder={daftar ? "nama@domain.com" : "email atau nama pengguna"}
               autoFocus={!daftar}
               required
               {...errorProps}
@@ -316,7 +308,7 @@ export default function LoginPage() {
               </button>
             </div>
             <span className={caps ? "hint caps" : "hint"} role="status">
-              {caps ? "Caps Lock aktif" : daftar ? "Minimal 8 karakter" : "Minimal 6 karakter"}
+              {caps ? "Caps Lock aktif" : daftar ? "Minimal 8 karakter" : "Kalau salah berulang, hubungi admin."}
             </span>
             {!daftar && bisaReset ? (
               <a className="login-forgot" href={waResetLink()} target="_blank" rel="noreferrer">

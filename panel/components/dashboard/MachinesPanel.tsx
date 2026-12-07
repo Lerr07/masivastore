@@ -18,7 +18,10 @@ export function MachinesPanel() {
         {loading ? (
           <li>
             <span className="box" />
-            <span className="nm">memuat…</span>
+            <span className="nm">
+              <div className="skel" style={{ width: "45%" }} />
+              <div className="skel" style={{ width: "70%", marginTop: 6 }} />
+            </span>
           </li>
         ) : null}
         {error ? (

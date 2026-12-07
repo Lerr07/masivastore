@@ -47,7 +47,7 @@ PLUGIN_LOADERS = {"paper", "purpur", "spigot", "bukkit"}
 # Bedrock Dedicated Server (BDS resmi Mojang): binari native, tanpa Java.
 # Konfigurasinya server.properties (kunci khas BDS) dan port UDP 19132.
 BEDROCK_DEFAULT_PORT = 19132
-BEDROCK_FALLBACK_VERSION = "1.26.66.1"
+BEDROCK_FALLBACK_VERSION = "1.21.100.20"
 BEDROCK_URL = "https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-{v}.zip"
 # Kunci yang boleh diubah dari panel. `server-port` tidak termasuk: dialokasikan node.
 BEDROCK_EDITABLE = [

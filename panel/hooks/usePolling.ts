@@ -13,6 +13,8 @@ export type Polling<T> = {
   error: string | null;
   loading: boolean;
   refresh: () => void;
+  /** Waktu (ms) poll sukses terakhir — sumber teks "diperbarui N dtk lalu". */
+  lastAt: number | null;
 };
 
 export function usePolling<T>(url: string | null, intervalMs: number): Polling<T> {
@@ -20,6 +22,7 @@ export function usePolling<T>(url: string | null, intervalMs: number): Polling<T
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
+  const [lastAt, setLastAt] = useState<number | null>(null);
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
@@ -41,6 +44,7 @@ export function usePolling<T>(url: string | null, intervalMs: number): Polling<T
         if (alive) {
           setData(json as T);
           setError(null);
+          setLastAt(Date.now());
         }
       } catch (e) {
         if (alive) setError((e as Error).message);
@@ -64,5 +68,5 @@ export function usePolling<T>(url: string | null, intervalMs: number): Polling<T
     };
   }, [url, intervalMs, nonce]);
 
-  return { data, error, loading, refresh };
+  return { data, error, loading, refresh, lastAt };
 }

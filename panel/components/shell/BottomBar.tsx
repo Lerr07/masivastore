@@ -1,6 +1,7 @@
 "use client";
 
-// Bar bawah ponsel: navigasi utama, CTA "Buat server" jadi slot tengah.
+// Bar bawah ponsel: navigasi utama + jalan masuk "butuh perhatian" di tengah
+// (daftar server yang tidak hidup) — pembuatan server tinggal dari pintu panel Server.
 // Hanya dirender di bawah 861px (CSS), sidebar desktop tetap pemilik navigasi.
 // Tidak ada FAB mengambang: aksi utama duduk di dalam bar, jadi tidak pernah
 // menutupi tombol baris terakhir tabel.
@@ -14,7 +15,7 @@ import { Icon } from "./Icon";
 const TABS = [
   { href: "/", label: "Dashboard", icon: "dash" },
   { href: "/servers", label: "Servers", icon: "servers" },
-  { href: "/new", label: "Buat server", icon: "plus", cta: true },
+  { href: "/servers?masalah=1", label: "Berhenti", icon: "warn", cta: true },
   { href: "/backups", label: "Backup", icon: "backups" },
   { href: "/account", label: "Akun", icon: "user" },
 ] as const;
@@ -25,7 +26,7 @@ export function BottomBar({ role = "owner" }: { role?: "owner" | "member" }) {
   const MEMBER_TABS = [
     { href: "/", label: "Dashboard", icon: "dash" },
     { href: "/servers", label: "Servers", icon: "servers" },
-    { href: "/order", label: "Sewa", icon: "cart", cta: true },
+    { href: "/order", label: "Sewa", icon: "cart" },
     { href: "/saldo", label: "Saldo", icon: "wallet" },
     { href: "/account", label: "Akun", icon: "user" },
   ] as const;

@@ -39,7 +39,7 @@ export async function listVersions(software: string): Promise<string[]> {
     } catch {
       versions = [];
     }
-    if (!versions.length) versions = ["1.26.66.1"];
+    if (!versions.length) versions = ["1.21.100.20"];
   } else if (sw === "paper") {
     // api.papermc.io/v2 sudah sunset (HTTP 410); v3 memakai fill.papermc.io.
     const data = await jsonGet<{

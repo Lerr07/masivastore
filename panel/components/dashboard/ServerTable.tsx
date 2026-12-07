@@ -7,11 +7,14 @@
 // berlabel (data-l) — port dari panel lama, karena tabel selebar 847px tidak bisa
 // dipakai di layar 360px tanpa scroll horizontal.
 
+import { useState } from "react";
 import Link from "next/link";
 import { useServers } from "@/components/providers/ServersProvider";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { EmptyState, SkeletonRows } from "@/components/ui/States";
-import { DASH, addrOf, fmtNum, meterCls, playersLabel, playersOf, tpsOf } from "@/lib/format";
+import { useToast } from "@/components/providers/ToastProvider";
+import { jpost } from "@/lib/api";
+import { DASH, addrOf, fmtNum, isOn, meterCls, playersLabel, playersOf, tpsOf } from "@/lib/format";
 import type { ServerRow } from "@/lib/types";
 
 const COLS = 8;
@@ -50,7 +53,23 @@ export function ServerTable({
   withDelete?: boolean;
   onDelete?: (row: ServerRow) => void;
 }) {
-  const { metrics, loading, role } = useServers();
+  const { metrics, loading, role, refresh } = useServers();
+  const { show } = useToast();
+  const [starting, setStarting] = useState<string | null>(null);
+
+  const startOne = async (row: ServerRow) => {
+    if (starting) return;
+    setStarting(row.id);
+    try {
+      await jpost(`/api/server/${encodeURIComponent(row.id)}/action`, { action: "start" });
+      show(`${row.name} dinyalakan`);
+      setTimeout(refresh, 900);
+    } catch (e) {
+      show(`gagal menyalakan ${row.name}: ${(e as Error).message}`, "err");
+    } finally {
+      setStarting(null);
+    }
+  };
 
   if (loading && rows.length === 0) {
     return (
@@ -131,7 +150,7 @@ export function ServerTable({
               return (
                 <tr key={row.id}>
                   <td data-l="">
-                    <b style={{ fontWeight: 600 }}>{row.name}</b>
+                    <b className="srv-name">{row.name}</b>
                     <div className="mut">{row.installing.phase}</div>
                   </td>
                   <td data-l="Status">
@@ -160,7 +179,7 @@ export function ServerTable({
             return (
               <tr key={row.id}>
                 <td data-l="">
-                  <b style={{ fontWeight: 600 }}>{row.name}</b>
+                  <b className="srv-name">{row.name}</b>
                   {/* Baris metadata hanya ditulis kalau agent benar-benar melapor. Server
                       tak terjangkau dulu mencetak "?" (placeholder loader) + "·" sebelum
                       pesan galatnya — tiga tanda baca untuk satu keadaan. */}
@@ -176,28 +195,48 @@ export function ServerTable({
                   <StatusPill status={row.status} error={row.error} />
                 </td>
                 <td className="mono" data-l="Alamat">
-                  {addrOf(row)}
+                  <span title={addrOf(row)}>{addrOf(row)}</span>
                 </td>
                 <td className="num" data-l="Pemain">
                   {playersLabel(players, max)}
                 </td>
-                <td className="num" data-l="TPS">
-                  {tps === null ? DASH : tps.toFixed(1)}
-                </td>
-                <td className="num" data-l="CPU">
-                  {cpu === null || cpu === undefined ? DASH : `${fmtNum(cpu)}%`}
-                </td>
-                <td className="c-ram" data-l="RAM">
-                  <span className="ram">
-                    <span className={`meter ${meterCls(pct)}`}>
-                      <i style={{ width: `${Math.min(100, pct)}%` }} />
-                    </span>
-                    <span>
-                      {fmtNum(used)}/{fmtNum(limit)}
-                    </span>
-                  </span>
-                </td>
+                {isOn(row.status) ? (
+                  <>
+                    <td className="num" data-l="TPS">
+                      {tps === null ? <span className="mut">tidak ada data</span> : tps.toFixed(1)}
+                    </td>
+                    <td className="num" data-l="CPU">
+                      {cpu === null || cpu === undefined ? <span className="mut">tidak ada data</span> : `${fmtNum(cpu)}%`}
+                    </td>
+                    <td className="c-ram" data-l="RAM">
+                      <span className="ram">
+                        <span className={`meter ${meterCls(pct)}`} title={`RAM ${fmtNum(used)}/${fmtNum(limit)} MB`}>
+                          <i style={{ width: `${Math.min(100, pct)}%` }} />
+                        </span>
+                        <span>
+                          {fmtNum(used)}/{fmtNum(limit)}
+                        </span>
+                      </span>
+                    </td>
+                  </>
+                ) : (
+                  <td className="num" data-l="Statistik live" colSpan={3}>
+                    <span className="mut">tidak aktif</span>
+                  </td>
+                )}
                 <td className="acts" data-l="" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {!isOn(row.status) && !row.error ? (
+                    <button
+                      type="button"
+                      className="p"
+                      disabled={starting !== null}
+                      title={`Nyalakan ${row.name}`}
+                      style={{ marginRight: 6 }}
+                      onClick={() => void startOne(row)}
+                    >
+                      {starting === row.id ? "…" : "Mulai"}
+                    </button>
+                  ) : null}
                   <Link className="btn" href={`/servers/${encodeURIComponent(row.id)}`}>
                     Detail
                   </Link>

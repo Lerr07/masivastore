@@ -15,20 +15,22 @@ type Ctx = {
   error: string | null;
   loading: boolean;
   refresh: () => void;
+  /** Poll status sukses terakhir (ms); null sebelum pertama kali. */
+  lastAt: number | null;
   role: "owner" | "member";
 };
 
 const ServersContext = createContext<Ctx | null>(null);
 
 export function ServersProvider({ children, role = "owner" }: { children: ReactNode; role?: "owner" | "member" }) {
-  const { data, error, loading, refresh } = usePolling<{ servers: ServerRow[] }>("/api/servers", 5000);
+  const { data, error, loading, refresh, lastAt } = usePolling<{ servers: ServerRow[] }>("/api/servers", 5000);
   const rows = useMemo(() => data?.servers ?? [], [data]);
 
   const idKey = rows.map((r) => r.id).join("|");
   const ids = useMemo(() => (idKey ? idKey.split("|") : []), [idKey]);
   const metrics = useMetrics(ids);
 
-  const value = useMemo<Ctx>(() => ({ rows, metrics, error, loading, refresh, role }), [rows, metrics, error, loading, refresh, role]);
+  const value = useMemo<Ctx>(() => ({ rows, metrics, error, loading, refresh, lastAt, role }), [rows, metrics, error, loading, refresh, lastAt, role]);
 
   return <ServersContext.Provider value={value}>{children}</ServersContext.Provider>;
 }

@@ -10,8 +10,8 @@ colors:
   ink-slate: "#12171f"
   secondary-slate: "#39434f"
   muted-blue-grey: "#5d6a7c"
-  signal-indigo: "#3f56d6"
-  indigo-wash: "#eaeeff"
+  signal-leaf: "#4f7a35"
+  leaf-wash: "#f2f7ee"
   alive-green: "#0f7d57"
   alive-wash: "#e6f5ee"
   caution-amber: "#8a5f0b"
@@ -27,7 +27,7 @@ colors:
   night-secondary: "#c8d3e0"
   night-muted: "#9dafc2"
   night-accent: "#a8dd8b"
-  night-indigo-wash: "#182b1c"
+  night-leaf-wash: "#182b1c"
   night-alive: "#3ddc9b"
   night-caution: "#dfb268"
   night-fault: "#ff8079"
@@ -74,8 +74,8 @@ typography:
     fontWeight: 400
     lineHeight: 1.62
 rounded:
-  sm: "8px"
-  md: "12px"
+  sm: "4px"
+  md: "6px"
   pill: "99px"
   code: "5px"
 spacing:
@@ -180,6 +180,8 @@ memakai tema gelap yang setara, bukan versi "dimmed": token yang sama, nilai yan
 Palet netral dingin (biru-keabuan) dengan satu indigo sebagai satu-satunya warna aksi; warna
 semantik dipakai hemat dan selalu disertai kata. Token tinggal di `app/globals.css` (`:root` /
 `body.dark`).
+
+Baru (2026-12-07): dunia visual disebut "Rak" — papan instrumen rak server, bukan template admin. Karakter utamanya: sudut kecil (6px panel / 4px kontrol), angka hidup mono tabular, meter RAM bersegmen, kepala tabel mono KAPITAL, judul panel dengan kotak indeks aksen, nav aktif dengan tick kiri, dan ledger audit di dashboard. Aksen bergeser dari indigo ke hijau daun sesuai rebrand MasivaStore; token `--accent` adalah sumber kebenaran, bukan nama warna lama di dokumen ini.
 
 ### Primary
 - **Signal Indigo** (`{colors.signal-indigo}`): tombol primer, tautan, seleksi, focus ring, isi

@@ -5,6 +5,7 @@
 // Keduanya dikonfirmasi terpisah dan tercatat di tabel audit.
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useServers } from "@/components/providers/ServersProvider";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -23,6 +24,7 @@ export default function ServersPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<ServerRow | null>(null);
   const [query, setQuery] = useState("");
+  const masalah = useSearchParams().get("masalah") === "1";
 
   const slugOf = (row: ServerRow) => (typeof row.status?.slug === "string" ? row.status.slug : "");
 
@@ -51,28 +53,28 @@ export default function ServersPage() {
   const alive = rows.filter((r) => isOn(r.status)).length;
 
   const q = query.trim().toLowerCase();
+  const base = masalah ? rows.filter((r) => !isOn(r.status)) : rows;
   const shown = q
-    ? rows.filter((r) => r.name.toLowerCase().includes(q) || (r.host ?? "").toLowerCase().includes(q))
-    : rows;
+    ? base.filter((r) => r.name.toLowerCase().includes(q) || (r.host ?? "").toLowerCase().includes(q))
+    : base;
 
   return (
     <>
       <div className="ph">
         <div>
-          <h1>Servers</h1>
+          <h1>{masalah ? "Butuh perhatian" : "Servers"}</h1>
           <p>
             {loading
               ? "memuat status server…"
-              : q
-                ? `${shown.length} dari ${rows.length} server cocok`
-                : `${rows.length} server · ${alive} hidup`}
+              : masalah
+                ? `${base.length} server tidak hidup · dari ${rows.length} terdaftar`
+                : q
+                  ? `${shown.length} dari ${rows.length} server cocok`
+                  : `${rows.length} server · ${alive} hidup`}
           </p>
         </div>
         {role === "owner" ? (
           <div className="act">
-            <Link className="btn p" href="/new">
-              Buat server
-            </Link>
             <Link className="btn" href="/add">
               Tambah agent
             </Link>
@@ -86,7 +88,11 @@ export default function ServersPage() {
         title={role === "owner" ? "Semua server" : "Server saya"}
         sub={busy ? "menghapus…" : undefined}
         right={
-          rows.length > 4 ? (
+          masalah ? (
+            <Link className="btn" href="/servers">
+              Semua server
+            </Link>
+          ) : rows.length > 4 ? (
             <label className="search">
               <Icon name="search" />
               <input

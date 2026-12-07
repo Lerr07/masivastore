@@ -57,7 +57,7 @@ export function RecentBackups() {
   }, [idKey]);
 
   return (
-    <Panel title="Backup terakhir" sub="3 arsip terbaru">
+    <Panel title="Backup terakhir" sub={items === null ? "memuat…" : items.length ? `${items.length} arsip terbaru` : "belum ada arsip"}>
       {items === null ? (
         <ul className="tasks">
           <li>

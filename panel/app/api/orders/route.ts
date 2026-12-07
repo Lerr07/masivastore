@@ -54,8 +54,9 @@ export async function POST(req: Request) {
   }
 
   const mcVersion = String(body.mc_version ?? "").trim();
-  if (!/^\d+\.\d+(\.\d+)?$/.test(mcVersion)) {
-    return NextResponse.json({ error: "versi Minecraft tidak valid (contoh 1.21.4)" }, { status: 400 });
+  // Bedrock memakai 4 segmen (1.21.100.20); Java 1–3 segmen.
+  if (!/^\d+(\.\d+){1,3}$/.test(mcVersion)) {
+    return NextResponse.json({ error: "versi Minecraft tidak valid (contoh 1.21.4 atau 1.21.100.20)" }, { status: 400 });
   }
 
   const mine = dbListOrders(me.uid).filter((o) => o.status === "pending" || o.status === "provisioning");
