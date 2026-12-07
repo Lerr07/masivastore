@@ -156,7 +156,7 @@ export function ServerTable({
                   <td data-l="Status">
                     <span className={failed ? "st bad" : "st lag"}>
                       <i aria-hidden="true" />
-                      {failed ? "gagal dipasang" : "installing"}
+                      {failed ? "gagal dipasang" : "sedang dipasang"}
                     </span>
                   </td>
                   <td className="mono" data-l="Alamat" colSpan={5}>

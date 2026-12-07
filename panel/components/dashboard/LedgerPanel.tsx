@@ -47,25 +47,40 @@ function resultTxt(result: string): string {
 
 export function LedgerPanel() {
   const [items, setItems] = useState<Entry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     let alive = true;
     fetch("/api/audit?limit=8", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { items?: Entry[] } | null) => {
-        if (alive) setItems(d?.items ?? []);
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .then((d: { items?: Entry[] }) => {
+        if (alive) {
+          setItems(d?.items ?? []);
+          setFailed(false);
+        }
       })
       .catch(() => {
-        if (alive) setItems([]);
+        if (alive) setFailed(true);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [nonce]);
 
   return (
     <Panel title="Log panel" sub="aksi terakhir">
-      {items === null ? (
+      {failed && items === null ? (
+        <div className="pad">
+          <span className="mut">Log panel gagal dimuat.</span>{" "}
+          <button type="button" onClick={() => setNonce((n) => n + 1)}>
+            Coba lagi
+          </button>
+        </div>
+      ) : items === null ? (
         <ul className="ledge">
           <li>
             <span className="lt">…</span>

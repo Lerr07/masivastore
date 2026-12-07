@@ -15,6 +15,7 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useServers } from "@/components/providers/ServersProvider";
 import { PROP_ENUM, PROP_LOCKED, PROP_ORDER, groupOf, labelOf } from "@/lib/serverProperties";
 import type { ServerRow } from "@/lib/types";
@@ -25,6 +26,7 @@ type Payload = { items?: Prop[]; format?: string };
 type SaveResult = { changed?: Record<string, string>; restart_needed?: boolean };
 
 export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () => void }) {
+  const { confirm, ui } = useConfirmDialog();
   const url = `/api/server/${encodeURIComponent(row.id)}/properties`;
   const { data, error, loading, reload } = useFetch<Payload>(url);
   const { show } = useToast();
@@ -87,7 +89,11 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
       const count = Object.keys(result.changed ?? {}).length;
       show(`${count} pengaturan disimpan`);
 
-      if (result.restart_needed && window.confirm("Perubahan ini baru berlaku setelah restart. Restart sekarang?")) {
+      if (result.restart_needed && await confirm({
+          title: "Perubahan baru berlaku setelah restart",
+          detail: "Restart sekarang?",
+          confirmLabel: "Restart sekarang",
+        })) {
         await jpost(`/api/server/${encodeURIComponent(row.id)}/action`, { action: "restart" });
         show("restart dikirim");
       }
@@ -103,6 +109,7 @@ export function SettingsTab({ row, onChanged }: { row: ServerRow; onChanged: () 
 
   return (
     <>
+      {ui}
     <Panel
       title="Settings dunia"
       sub={fileName}

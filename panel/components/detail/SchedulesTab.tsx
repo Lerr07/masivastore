@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/Panel";
 import { EmptyState, ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ServerRow } from "@/lib/types";
 
 type Schedule = {
@@ -34,6 +35,7 @@ const CRON_LABEL: Record<string, string> = Object.fromEntries(
 );
 
 export function SchedulesTab({ row }: { row: ServerRow }) {
+  const { confirm, ui } = useConfirmDialog();
   const base = `/api/server/${encodeURIComponent(row.id)}`;
   const { data, error, loading, reload } = useFetch<Payload>(`${base}/schedules`);
   const { show } = useToast();
@@ -55,8 +57,16 @@ export function SchedulesTab({ row }: { row: ServerRow }) {
       });
   };
 
-  const remove = (name: string) => {
-    if (!window.confirm(`Hapus jadwal ${name}?`)) return;
+  const remove = async (name: string) => {
+    if (
+      !(await confirm({
+        title: `Hapus jadwal ${name}?`,
+        detail: "Jadwal berhenti berjalan. Server tidak disentuh.",
+        confirmLabel: "Hapus jadwal",
+        destructive: true,
+      }))
+    )
+      return;
     setBusy(name);
     void jpost(`${base}/schedules`, { op: "delete", name })
       .then((res) => show((res as { output?: string }).output || "jadwal dihapus"))
@@ -68,6 +78,8 @@ export function SchedulesTab({ row }: { row: ServerRow }) {
   };
 
   return (
+    <>
+      {ui}
     <Panel title="Schedules" sub={schedules.length ? `${schedules.length} jadwal` : undefined}>
       {error ? (
         <div className="pad">
@@ -155,5 +167,6 @@ export function SchedulesTab({ row }: { row: ServerRow }) {
         </ul>
       )}
     </Panel>
+    </>
   );
 }

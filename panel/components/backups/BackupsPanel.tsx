@@ -9,6 +9,7 @@ import { Panel } from "@/components/ui/Panel";
 import { EmptyState, ErrorBanner, SkeletonRows } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ago } from "@/lib/format";
 import type { BackupItem, ServerRow } from "@/lib/types";
 
@@ -18,6 +19,7 @@ export function BackupsPanel({ row }: { row: ServerRow }) {
   const base = `/api/server/${encodeURIComponent(row.id)}`;
   const { data, error, loading, reload } = useFetch<Payload>(`${base}/backups`);
   const { show } = useToast();
+  const { confirm, ui } = useConfirmDialog();
   const [busy, setBusy] = useState<string | null>(null);
 
   const items = data?.items ?? [];
@@ -53,12 +55,13 @@ export function BackupsPanel({ row }: { row: ServerRow }) {
       });
   };
 
-  const restore = (name: string) => {
-    const ok = window.confirm(
-      `Pulihkan ${name}?
-
-Server dihentikan, dunia sekarang disimpan sebagai pre-restore-<waktu>.tar.gz, lalu arsip ini diekstrak. Salah pilih pun data sekarang tidak hilang.`,
-    );
+  const restore = async (name: string) => {
+    const ok = await confirm({
+      title: `Pulihkan ${name}?`,
+      detail:
+        "Server dihentikan, dunia sekarang disimpan sebagai pre-restore-<waktu>.tar.gz, lalu arsip ini diekstrak. Salah pilih pun data sekarang tidak hilang.",
+      confirmLabel: "Pulihkan backup",
+    });
     if (!ok) return;
     setBusy("restore");
     void jpost<{ result?: { output?: string; safety_backup?: string | null } }>(`${base}/restore`, { name })
@@ -71,8 +74,16 @@ Server dihentikan, dunia sekarang disimpan sebagai pre-restore-<waktu>.tar.gz, l
       .finally(() => setBusy(null));
   };
 
-  const remove = (name: string) => {
-    if (!window.confirm(`Hapus backup ${name}? Tidak bisa dibatalkan.`)) return;
+  const remove = async (name: string) => {
+    if (
+      !(await confirm({
+        title: `Hapus backup ${name}?`,
+        detail: "Arsip dihapus permanen dari server. Tidak bisa dibatalkan.",
+        confirmLabel: "Hapus backup",
+        destructive: true,
+      }))
+    )
+      return;
     void run("delete", { op: "delete", name }, reload);
   };
 

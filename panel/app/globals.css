@@ -1017,6 +1017,7 @@ textarea.editor {
 .login-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
 /* Slot error: tinggi tetap saat terisi = tombol tidak bergeser; :empty = tanpa jarak mati. */
 .login-err-slot { display: flex; align-items: flex-start; }
+.login-err-slot { min-height: 1.65em; }
 .login-err-slot:empty { display: none; }
 /* CTA di dalam .login-note: tombol sungguhan, bukan teks mati. */
 .login-cta {

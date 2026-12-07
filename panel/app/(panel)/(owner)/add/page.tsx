@@ -6,9 +6,11 @@ import { Panel } from "@/components/ui/Panel";
 import { useFetch } from "@/hooks/useFetch";
 import { useToast } from "@/components/providers/ToastProvider";
 import { jdel, jpatch, jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { NodeView } from "@/lib/types";
 
 export default function NodesPage() {
+  const { confirm, ui } = useConfirmDialog();
   const { show } = useToast();
   const { data, loading, error, reload } = useFetch<{ hosts?: NodeView[] }>("/api/hosts");
   const [host, setHost] = useState({ host: "", user: "root", sshPort: "22", password: "" });
@@ -47,7 +49,15 @@ export default function NodesPage() {
   const nodes = data?.hosts ?? [];
 
   const remove = async (ip: string) => {
-    if (!window.confirm(`Hapus node ${ip} dari registry?`)) return;
+    if (
+      !(await confirm({
+        title: `Hapus node ${ip} dari registry?`,
+        detail: "Server di node ini hilang dari panel. Minecraft di mesinnya tidak ikut dimatikan.",
+        confirmLabel: "Hapus node",
+        destructive: true,
+      }))
+    )
+      return;
     try {
       await jdel(`/api/hosts?host=${encodeURIComponent(ip)}`);
       show(`node ${ip} dihapus`);
@@ -59,6 +69,7 @@ export default function NodesPage() {
 
   return (
     <>
+      {ui}
       <div className="ph">
         <div>
           <h1>Node</h1>
@@ -246,6 +257,7 @@ function expandPorts(s: string): number[] | null {
 
 /** Domain + alokasi port node, pola Pterodactyl: tabel alokasi + form assign. */
 function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
+  const { confirm, ui } = useConfirmDialog();
   const { show } = useToast();
   const [domain, setDomain] = useState(n.domain ?? "");
   const [listenIn, setListenIn] = useState("");
@@ -309,7 +321,15 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   };
 
   const delPort = async (listen: number) => {
-    if (!window.confirm(`Hapus alokasi port ${listen}?`)) return;
+    if (
+      !(await confirm({
+        title: `Hapus alokasi port ${listen}?`,
+        detail: "Pemain tidak bisa lagi masuk lewat port publik ini.",
+        confirmLabel: "Hapus port",
+        destructive: true,
+      }))
+    )
+      return;
     if (await persist(domain, pairs.filter(([l]) => l !== listen))) show(`alokasi ${listen} dihapus`);
   };
 
@@ -318,7 +338,9 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   };
 
   return (
+    <>
     <span className="node-detail node-form">
+      {ui}
       <span className="dsec">
         <span className="form-row">
           <span className="dk">Domain</span>
@@ -394,6 +416,7 @@ function NodePorts({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
         <span className="hint">Tanpa public = port sama. Rentang "25565-25570" menambah tiap port.</span>
       </span>
     </span>
+    </>
   );
 }
 
@@ -409,6 +432,7 @@ function NodeDetailToggle({ open, onToggle }: { open: boolean; onToggle: () => v
 /** Detail node: resource, domain, pasangan port listen→publik, daftar server.
  *  Domain & port bisa diubah/hapus langsung di sini (PATCH /api/hosts). */
 function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
+  const { confirm, ui } = useConfirmDialog();
   const { show } = useToast();
   const cap = n.capacity;
   const pairs = n.port_pairs?.length
@@ -444,7 +468,15 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   };
 
   const delPort = async (listen: number) => {
-    if (!window.confirm(`Hapus port ${listen} dari node ${n.host}?`)) return;
+    if (
+      !(await confirm({
+        title: `Hapus port ${listen} dari node ${n.host}?`,
+        detail: "Pemain tidak bisa lagi masuk lewat port publik ini.",
+        confirmLabel: "Hapus port",
+        destructive: true,
+      }))
+    )
+      return;
     await persist(n.domain ?? "", pairs.filter(([l]) => l !== listen));
   };
 
@@ -463,7 +495,9 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
   };
 
   return (
+    <>
     <span className="node-detail">
+      {ui}
       <span className="dk">Resource</span>
       <span className="dv">
         {cap ? (
@@ -533,5 +567,6 @@ function NodeDetail({ n, onSaved }: { n: NodeView; onSaved: () => void }) {
         </>
       ) : null}
     </span>
+    </>
   );
 }

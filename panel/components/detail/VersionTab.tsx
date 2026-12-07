@@ -9,11 +9,13 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ServerRow } from "@/lib/types";
 
 type Payload = { current?: string; versions?: string[] };
 
 export function VersionTab({ row, onChanged }: { row: ServerRow; onChanged: () => void }) {
+  const { confirm, ui } = useConfirmDialog();
   const url = `/api/server/${encodeURIComponent(row.id)}/versions`;
   const { data, error, loading, reload } = useFetch<Payload>(url);
   const { show } = useToast();
@@ -29,9 +31,11 @@ export function VersionTab({ row, onChanged }: { row: ServerRow; onChanged: () =
     if (!chosen || busy) return;
     if (chosen === data?.current) return show("Server sudah di versi itu", "err");
 
-    const ok = window.confirm(
-      `Ganti server ke versi ${chosen}?\n\nWorld dibackup dulu, launcher diunduh ulang, mod tanpa build untuk ${chosen} dinonaktifkan, server restart.`,
-    );
+    const ok = await confirm({
+      title: `Ganti server ke versi ${chosen}?`,
+      detail: `World dibackup dulu, launcher diunduh ulang, mod tanpa build untuk ${chosen} dinonaktifkan, server restart.`,
+      confirmLabel: "Ganti versi",
+    });
     if (!ok) return;
 
     setBusy(true);
@@ -54,6 +58,7 @@ export function VersionTab({ row, onChanged }: { row: ServerRow; onChanged: () =
   };
 
   return (
+    <>
     <Panel title="Ganti versi Minecraft">
       <div className="pad">
         {error ? <ErrorBanner message={`Versi tidak terbaca: ${error}`} onRetry={reload} /> : null}
@@ -92,5 +97,7 @@ export function VersionTab({ row, onChanged }: { row: ServerRow; onChanged: () =
         ) : null}
       </div>
     </Panel>
+      {ui}
+    </>
   );
 }

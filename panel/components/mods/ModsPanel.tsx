@@ -11,6 +11,7 @@ import { PLUGIN_LOADERS } from "@/components/detail/DetailTabs";
 import { EmptyState, ErrorBanner } from "@/components/ui/States";
 import { useFetch } from "@/hooks/useFetch";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ServerRow } from "@/lib/types";
 
 type ModsPayload = { jars?: string[]; index?: Record<string, string> };
@@ -66,6 +67,7 @@ function modParts(file: string) {
 const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function ModsPanel({ row }: { row: ServerRow }) {
+  const { confirm, ui } = useConfirmDialog();
   // paper/purpur memakai plugins (Bukkit/Spigot), bukan mods — label mengikuti loader.
   const loader = (row.status?.loader ?? "").toLowerCase();
   const isPlugin = PLUGIN_LOADERS.has(loader);
@@ -185,7 +187,15 @@ export function ModsPanel({ row }: { row: ServerRow }) {
   };
 
   const remove = async (name: string) => {
-    if (!window.confirm(`Hapus ${name}? Server perlu restart.`)) return;
+    if (
+      !(await confirm({
+        title: `Hapus ${name}?`,
+        detail: "File mod dihapus dari server. Minecraft perlu restart agar benar-benar hilang.",
+        confirmLabel: "Hapus mod",
+        destructive: true,
+      }))
+    )
+      return;
     setBusy(`delete:${name}`);
     try {
       const res = await jpost<{ output?: string }>(`${base}/mods`, { op: "delete", name });
@@ -200,6 +210,7 @@ export function ModsPanel({ row }: { row: ServerRow }) {
 
   return (
     <>
+      {ui}
       <Panel title="Cari di Modrinth" sub={`untuk ${row.name} — hanya ${modWord} server side`}>
         <div className="pad">
           <div className="search" style={{ width: "100%" }}>

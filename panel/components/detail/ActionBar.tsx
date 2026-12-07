@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { useServers } from "@/components/providers/ServersProvider";
 import { useToast } from "@/components/providers/ToastProvider";
 import { jpost } from "@/lib/api";
+import { useConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 type Action = "start" | "restart" | "stop";
 
@@ -24,6 +25,7 @@ const PHASE: Record<Action, string> = {
 
 export function ActionBar({ id, running }: { id: string; running: boolean }) {
   const { refresh } = useServers();
+  const { confirm, ui } = useConfirmDialog();
   const { show } = useToast();
   const [busy, setBusy] = useState<Action | null>(null);
   const [last, setLast] = useState<Action>("start");
@@ -47,7 +49,16 @@ export function ActionBar({ id, running }: { id: string; running: boolean }) {
 
   const run = async (action: Action) => {
     if (busy) return;
-    if (action === "stop" && !window.confirm("Stop server ini? Pemain akan terputus.")) return;
+    if (
+      action === "stop" &&
+      !(await confirm({
+        title: "Stop server ini?",
+        detail: "Pemain akan terputus. Server berhenti, world tetap aman — bisa dinyalakan lagi dari sini.",
+        confirmLabel: "Stop server",
+        destructive: true,
+      }))
+    )
+      return;
 
     setFailure(null);
     setLast(action);
@@ -66,6 +77,7 @@ export function ActionBar({ id, running }: { id: string; running: boolean }) {
 
   return (
     <div className="ctrl-bar">
+      {ui}
       <div className="btns">
         <button type="button" className="p" onClick={() => void run("start")} disabled={busy !== null || running}>
           {busy === "start" ? "…" : LABEL.start}
