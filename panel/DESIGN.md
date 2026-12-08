@@ -34,6 +34,18 @@ colors:
   console-void: "#0b1017"
   console-bar: "#0e151d"
   console-ink: "#a9b9c9"
+  console-line: "#22303f"
+  console-text: "#dbe7f2"
+  console-title: "#cfdceb"
+  console-dim: "#6f8398"
+  console-faint: "#7d93aa"
+  console-meta: "#93a9c4"
+  console-error: "#ff9a92"
+  console-warn: "#ecc27c"
+  console-info: "#93a9c4"
+  console-good: "#6ddba6"
+  shadow-soft: "rgba(16, 26, 45, 0.18)"
+  meter-tick: "rgba(0, 0, 0, 0.22)"
 typography:
   display:
     fontFamily: "ui-sans-serif, system-ui, Segoe UI Variable Text, Segoe UI, Roboto, sans-serif"
@@ -73,11 +85,25 @@ typography:
     fontSize: "11.5px"
     fontWeight: 400
     lineHeight: 1.62
+  micro:
+    fontFamily: "ui-monospace, Cascadia Mono, Consolas, monospace"
+    fontSize: "10.5px"
+    fontWeight: 400
+    lineHeight: 1.4
+  figure:
+    fontFamily: "ui-monospace, Cascadia Mono, Consolas, monospace"
+    fontSize: "19px"
+    fontWeight: 600
+    lineHeight: 1.3
 rounded:
   sm: "4px"
   md: "6px"
   pill: "99px"
   code: "5px"
+  tick: "1px"
+  meter: "2px"
+  mark: "3px"
+  thumb: "9px"
 spacing:
   xs: "4px"
   sm: "8px"

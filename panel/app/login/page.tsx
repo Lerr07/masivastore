@@ -71,7 +71,10 @@ export default function LoginPage() {
   }, []);
 
   function trackCaps(e: React.KeyboardEvent) {
-    setCaps(e.getModifierState?.("CapsLock") ?? false);
+    // setState dengan nilai sama = React bail out, jadi hint tidak di-render ulang
+    // setiap ketikan (dulu hint hilang di tengah mengetik karena re-render).
+    const on = e.getModifierState?.("CapsLock") ?? false;
+    setCaps((prev) => (prev === on ? prev : on));
   }
 
   function gantiMode(mode: "masuk" | "daftar") {
@@ -206,7 +209,8 @@ export default function LoginPage() {
   const bisaReset = ADMIN_WA.replace(/\D/g, "").length >= 8;
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap">
+      <h1 className="sr-only">Masuk ke panel MasivaStore</h1>
       <div className="login-card">
         {/* Kolom merek: logo toko, bukan hiasan. Latar gelap karena asetnya
             memang dibuat untuk latar gelap (glow + partikel emas). */}
@@ -223,19 +227,19 @@ export default function LoginPage() {
         </aside>
 
         <form className="login-body" onSubmit={submit} aria-busy={busy} noValidate>
-          <div className="login-tabs" role="tablist" aria-label="Masuk atau daftar">
+          {/* Toggle mode, bukan tablist: tidak ada panel yang di-switch, jadi
+              aria-pressed jujur; pola tablist tanpa tabpanel hanya membingungkan AT. */}
+          <div className="login-tabs" role="group" aria-label="Masuk atau daftar">
             <button
               type="button"
-              role="tab"
-              aria-selected={!daftar}
+              aria-pressed={!daftar}
               onClick={() => gantiMode("masuk")}
             >
               Masuk
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={daftar}
+              aria-pressed={daftar}
               onClick={() => gantiMode("daftar")}
             >
               Daftar
@@ -292,6 +296,7 @@ export default function LoginPage() {
                 onKeyDown={trackCaps}
                 onKeyUp={trackCaps}
                 onBlur={() => setCaps(false)}
+                placeholder={daftar ? "Minimal 8 karakter" : "Password"}
                 autoComplete={daftar ? "new-password" : "current-password"}
                 minLength={daftar ? 8 : 6}
                 required
@@ -375,6 +380,6 @@ export default function LoginPage() {
           )}
         </form>
       </div>
-    </div>
+    </main>
   );
 }

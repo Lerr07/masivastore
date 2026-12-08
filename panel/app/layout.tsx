@@ -24,7 +24,8 @@ export const metadata: Metadata = {
 
 // Dipasang sebelum paint supaya tidak ada kedip terang→gelap. Body sudah ada saat
 // skrip ini jalan (diletakkan sebagai anak pertama <body>), jadi tidak perlu DOMContentLoaded.
-const THEME_SCRIPT = `try{if(localStorage.getItem('mcm-dark')==='1')document.body.classList.add('dark')}catch(e){}`;
+// Tanpa nilai tersimpan, ikuti sistem operasi — operator sering membuka panel malam hari.
+const THEME_SCRIPT = `try{var t=localStorage.getItem('mcm-dark');if(t==='1'||(t===null&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.body.classList.add('dark')}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
