@@ -27,7 +27,7 @@ export function BottomBar({ role = "owner" }: { role?: "owner" | "member" }) {
     { href: "/", label: "Dashboard", icon: "dash" },
     { href: "/servers", label: "Servers", icon: "servers" },
     { href: "/order", label: "Sewa", icon: "cart" },
-    { href: "/saldo", label: "Saldo", icon: "wallet" },
+    { href: "/billing", label: "Billing", icon: "wallet" },
     { href: "/account", label: "Akun", icon: "user" },
   ] as const;
   const tabs = role === "member" ? MEMBER_TABS : TABS;

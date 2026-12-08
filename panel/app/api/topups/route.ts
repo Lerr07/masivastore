@@ -3,7 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { audit, dbBalance, dbCreateTopup, dbListTopups } from "@/lib/db";
+import { audit, dbBalance, dbCreateTopup, dbListLedger, dbListTopups } from "@/lib/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,8 +12,9 @@ export async function GET() {
   const me = await requireUser();
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   const rows = dbListTopups(me.role === "owner" ? undefined : me.uid);
+  const ledger = me.role === "owner" ? [] : dbListLedger(me.uid);
   return NextResponse.json(
-    { balance: me.uid > 0 ? dbBalance(me.uid) : 0, topups: rows },
+    { balance: me.uid > 0 ? dbBalance(me.uid) : 0, topups: rows, ledger },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -205,7 +205,7 @@ export default function OrderPage() {
               {shortBalance ? (
                 <p style={{ margin: 0, fontSize: 12.5, color: "var(--bad)" }}>
                   Saldo aktif ({rupiah(balance)}) kurang untuk paket {selected.name} ({rupiah(selected.price_idr)}).{" "}
-                  <Link href="/saldo">Isi saldo dulu</Link>.
+                  <Link href="/billing">Isi saldo dulu</Link>.
                 </p>
               ) : null}
               <div className="btns">
@@ -230,7 +230,7 @@ export default function OrderPage() {
                 </div>
                 <p className="mut" style={{ margin: "4px 0 0", fontSize: 12.5 }}>
                   Paket dipilih: {selected.name} ({rupiah(selected.price_idr)} /bulan).{" "}
-                  <Link href="/saldo">Top-up saldo</Link>
+                  <Link href="/billing">Top-up saldo</Link>
                 </p>
               </div>
             </Panel>

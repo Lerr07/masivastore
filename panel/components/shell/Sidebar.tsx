@@ -19,7 +19,7 @@ const NAV = [
   { href: "/add", label: "Node", icon: "agent" },
   { href: "/account", label: "Akun saya", icon: "user" },
   { href: "/order", label: "Sewa server", icon: "cart" },
-  { href: "/saldo", label: "Saldo", icon: "wallet" },
+  { href: "/billing", label: "Billing", icon: "wallet" },
   { href: "/orders", label: "Pesanan", icon: "inbox" },
   { href: "/topups", label: "Saldo masuk", icon: "wallet" },
 ] as const;
@@ -32,11 +32,11 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   // Member juga mengurus mod dan backup server miliknya; API /api/server/[id]
   // sudah memeriksa grant per server, jadi pintu ini aman dibuka.
-  const MEMBER_NAV = ["/", "/servers", "/mods", "/backups", "/order", "/saldo", "/account"];
+  const MEMBER_NAV = ["/", "/servers", "/mods", "/backups", "/order", "/billing", "/account"];
   const nav =
     role === "member"
       ? NAV.filter((i) => MEMBER_NAV.includes(i.href))
-      : NAV.filter((i) => i.href !== "/order" && i.href !== "/saldo");
+      : NAV.filter((i) => i.href !== "/order" && i.href !== "/billing");
 
   // Drawer ponsel: navigasi lengkap, karena sidebar disembunyikan di bawah 861px.
   const [open, setOpen] = useState(false);
