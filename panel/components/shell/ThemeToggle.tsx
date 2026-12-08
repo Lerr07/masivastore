@@ -12,6 +12,7 @@ export function ThemeToggle() {
   const toggle = () => {
     const next = !document.body.classList.contains("dark");
     document.body.classList.toggle("dark", next);
+    document.documentElement.style.colorScheme = next ? "dark" : "light";
     localStorage.setItem("mcm-dark", next ? "1" : "0");
     setDark(next);
   };
