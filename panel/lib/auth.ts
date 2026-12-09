@@ -10,7 +10,7 @@
 
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { dbCreateSession, dbDeleteSession, dbDeleteUserSessions, dbListGrants, dbServerOwnerId, dbSessionUser, dbVisibleServerIds } from "./db";
+import { dbCreateSession, dbDeleteSession, dbDeleteUserSessions, dbSessionUser } from "./db";
 
 export type Role = "owner" | "member";
 export type Session = { uid: number; username: string; name: string; role: Role };
@@ -66,29 +66,6 @@ export async function requireUser(): Promise<Session | null> {
   const user = await currentUser();
   if (!authEnabled()) return user ?? { uid: 0, username: "operator", name: "Operator", role: "owner" };
   return user;
-}
-
-/** Boleh lihat/operasikan server ini? owner panel = semua, pemilik server = penuh, member = grant. */
-export function canAccess(user: Session | null, serverId: string, need: "view" | "operate" = "view"): boolean {
-  if (!user) return false;
-  if (user.role === "owner") return true;
-  if (dbServerOwnerId(serverId) === user.uid) return true;
-  const grant = dbListGrants(user.uid).find((g) => g.server_id === serverId);
-  if (!grant) return false;
-  return need === "view" ? true : grant.role === "operator";
-}
-
-/** Pemilik panel atau pemilik sah server ini (boleh mengatur akses teman). */
-export function isServerManager(user: Session | null, serverId: string): boolean {
-  if (!user) return false;
-  if (user.role === "owner") return true;
-  return dbServerOwnerId(serverId) === user.uid;
-}
-
-/** Server yang boleh dilihat user ini; "all" untuk owner. */
-export function visibleServers(user: Session | null): string[] | "all" {
-  if (!user) return [];
-  return dbVisibleServerIds(user.uid, user.role);
 }
 
 export function revokeAllSessions(userId: number): number {

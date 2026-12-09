@@ -141,6 +141,22 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+
+-- Jadwal berkala per server: backup / start / stop / restart.
+-- Menjalankan perintah console bebas sengaja TIDAK didukung — satu baris SQL
+-- yang salah tidak boleh bisa menghapus volume.
+-- next_run disimpan sebagai epoch ms supaya pembandingan tidak bergantung TZ.
+CREATE TABLE IF NOT EXISTS schedules (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  server_id  TEXT NOT NULL,
+  action     TEXT NOT NULL,
+  every_min  INTEGER NOT NULL,
+  enabled    INTEGER NOT NULL DEFAULT 1,
+  last_run   INTEGER,
+  next_run   INTEGER NOT NULL,
+  last_error TEXT,
+  created_at TEXT NOT NULL
+);
 `;
 
 type Db = DatabaseSync;
@@ -499,6 +515,79 @@ export function dbRecentAudit(limit = 50): AuditEntry[] {
   return getDb().prepare("SELECT * FROM audit ORDER BY id DESC LIMIT ?").all(limit) as AuditEntry[];
 }
 
+/** Jejak untuk satu server — dipakai tab Activity di halaman detail. */
+export function dbServerAudit(serverId: string, limit = 100): AuditEntry[] {
+  return getDb()
+    .prepare("SELECT * FROM audit WHERE target = ? ORDER BY id DESC LIMIT ?")
+    .all(serverId, Math.min(Math.max(limit, 1), 500)) as AuditEntry[];
+}
+
+// ---------- schedules ----------
+
+export type ScheduleAction = "backup" | "start" | "stop" | "restart";
+
+export type ScheduleRow = {
+  id: number;
+  server_id: string;
+  action: ScheduleAction;
+  every_min: number;
+  enabled: number;
+  last_run: number | null;
+  next_run: number;
+  last_error: string | null;
+  created_at: string;
+};
+
+export const SCHEDULE_ACTIONS: readonly ScheduleAction[] = ["backup", "start", "stop", "restart"] as const;
+
+export function dbListSchedules(serverId: string): ScheduleRow[] {
+  return getDb()
+    .prepare("SELECT * FROM schedules WHERE server_id = ? ORDER BY id")
+    .all(serverId) as ScheduleRow[];
+}
+
+export function dbCreateSchedule(serverId: string, action: ScheduleAction, everyMin: number): number {
+  const now = Date.now();
+  const res = getDb()
+    .prepare(
+      "INSERT INTO schedules (server_id, action, every_min, enabled, next_run, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+    )
+    .run(serverId, action, everyMin, now + everyMin * 60_000, new Date(now).toISOString());
+  return Number(res.lastInsertRowid);
+}
+
+export function dbSetScheduleEnabled(id: number, enabled: boolean): boolean {
+  const res = getDb().prepare("UPDATE schedules SET enabled = ? WHERE id = ?").run(enabled ? 1 : 0, id);
+  return Number(res.changes) > 0;
+}
+
+export function dbDeleteSchedule(id: number): boolean {
+  return Number(getDb().prepare("DELETE FROM schedules WHERE id = ?").run(id).changes) > 0;
+}
+
+export function dbGetSchedule(id: number): ScheduleRow | undefined {
+  return getDb().prepare("SELECT * FROM schedules WHERE id = ?").get(id) as ScheduleRow | undefined;
+}
+
+/** Jadwal yang sudah jatuh tempo & aktif. Dibatasi 20 supaya satu tick tak pernah lama. */
+export function dbDueSchedules(now = Date.now()): ScheduleRow[] {
+  return getDb()
+    .prepare("SELECT * FROM schedules WHERE enabled = 1 AND next_run <= ? ORDER BY next_run LIMIT 20")
+    .all(now) as ScheduleRow[];
+}
+
+/**
+ * Catat hasil satu jadwal. `next_run` dimajukan dari SEKARANG, bukan dari jadwal
+ * lama — kalau panel sempat mati 3 jam, jadwal tiap 5 menit tidak menumpuk 36
+ * kali jalan beruntun.
+ */
+export function dbMarkScheduleRan(id: number, everyMin: number, error: string | null): void {
+  const now = Date.now();
+  getDb()
+    .prepare("UPDATE schedules SET last_run = ?, next_run = ?, last_error = ? WHERE id = ?")
+    .run(now, now + everyMin * 60_000, error, id);
+}
+
 // ---------- jobs ----------
 
 export type JobRow = {
@@ -715,14 +804,6 @@ export function dbServerGrants(serverId: string): ServerGrantItem[] {
     .all(serverId) as ServerGrantItem[];
 }
 
-/** Server yang boleh dilihat satu user. owner = semua; member = milik sendiri + grant. */
-export function dbVisibleServerIds(userId: number, role: string): string[] | "all" {
-  if (role === "owner") return "all";
-  const owned = dbServersOwnedBy(userId);
-  const granted = dbListGrants(userId).map((g) => g.server_id);
-  return Array.from(new Set([...owned, ...granted]));
-}
-
 // ---------- sesi ----------
 
 /** Catat sesi baru. `hash` = sha256(token); token mentah tidak pernah masuk DB. */
@@ -771,18 +852,6 @@ export function dbListUserSessions(userId: number): Array<{ ua: string | null; i
 
 export function dbSetServerOwner(serverId: string, userId: number | null): boolean {
   return Number(getDb().prepare("UPDATE servers SET owner_id = ? WHERE id = ?").run(userId, serverId).changes) > 0;
-}
-
-export function dbServerOwnerId(serverId: string): number | null {
-  const row = getDb().prepare("SELECT owner_id FROM servers WHERE id = ?").get(serverId) as
-    | { owner_id: number | null }
-    | undefined;
-  return row?.owner_id ?? null;
-}
-
-/** Server milik satu user (dipakai halaman klien: "server saya"). */
-export function dbServersOwnedBy(userId: number): string[] {
-  return (getDb().prepare("SELECT id FROM servers WHERE owner_id = ?").all(userId) as Array<{ id: string }>).map((r) => r.id);
 }
 
 // ---------- pesanan ----------

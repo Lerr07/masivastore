@@ -10,6 +10,9 @@ import { WingsConsole } from "./WingsConsole";
 import { FileManager } from "./FileManager";
 import { BackupPanel } from "./BackupPanel";
 import { ModsPanel } from "./ModsPanel";
+import { SchedulesPanel } from "./SchedulesPanel";
+import { ActivityPanel } from "./ActivityPanel";
+import { UsersPanel } from "./UsersPanel";
 
 type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
 type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
@@ -32,7 +35,7 @@ type Srv = {
   status: string | null;
 };
 
-const TABS = ["Konsol", "Files", "Backup", "Mods", "Startup", "Bahaya"] as const;
+const TABS = ["Konsol", "Files", "Backup", "Mods", "Jadwal", "Activity", "Users", "Startup", "Bahaya"] as const;
 const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -111,8 +114,22 @@ export function ServerDetail({ uuid }: { uuid: string }) {
     }
   };
 
-  const remove = async () => {
-    if (!confirm(`Hapus server ${srv?.name}? Container & volume ikut terhapus.`)) return;
+  const rename = async () => {
+    const next = prompt("Nama baru server:", srv?.name ?? "");
+    if (!next || next.trim() === srv?.name) return;
+    setBusy(true);
+    try {
+      await api("/api/wings/server", { method: "PATCH", body: JSON.stringify({ uuid, name: next.trim() }) });
+      show("nama server diubah");
+      void load();
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {    if (!confirm(`Hapus server ${srv?.name}? Container & volume ikut terhapus.`)) return;
     setBusy(true);
     try {
       await api(`/api/wings/servers?uuid=${encodeURIComponent(uuid)}`, { method: "DELETE" });
@@ -151,6 +168,9 @@ export function ServerDetail({ uuid }: { uuid: string }) {
           </p>
         </div>
         <div className="act btns">
+          <button type="button" disabled={busy} onClick={() => void rename()}>
+            Rename
+          </button>
           <button type="button" disabled={busy} onClick={() => void power("start")}>
             Start
           </button>
@@ -196,6 +216,25 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       {tab === "Mods" ? (
         <div className="panel">
           <ModsPanel uuid={uuid} />
+        </div>
+      ) : null}
+
+      {tab === "Jadwal" ? (
+        <div className="panel">
+          <SchedulesPanel uuid={uuid} />
+        </div>
+      ) : null}
+
+      {tab === "Activity" ? (
+        <div className="panel">
+          <ActivityPanel uuid={uuid} />
+        </div>
+      ) : null}
+
+      {tab === "Users" ? (
+        <div className="panel">
+          {/* Hanya admin atau pemilik server yang boleh membagikan akses. */}
+          <UsersPanel uuid={uuid} canShare={srv.can_manage} />
         </div>
       ) : null}
 

@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbGetEgg, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
-import { canAccess, isOwner } from "@/lib/access";
+import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { renderStartup } from "@/lib/wings";
 import { isSuspended } from "@/lib/billing";
 import {
@@ -125,19 +125,20 @@ export async function PATCH(req: NextRequest) {
   if (!body.uuid || !body.action) return NextResponse.json({ error: "uuid dan action wajib" }, { status: 400 });
   const srv = dbFindWingsServer(body.uuid);
   if (!srv) return NextResponse.json({ error: "server tidak ada" }, { status: 404 });
-  // Power adalah operasi harian: klien boleh untuk servernya sendiri.
-  if (!canAccess(me, srv)) return NextResponse.json({ error: "bukan server Anda" }, { status: 403 });
+  // Power adalah operasi harian: klien boleh untuk servernya sendiri,
+  // operator grant juga; viewer (baca saja) tidak.
+  if (!canWrite(me, srv)) return NextResponse.json({ error: "bukan server Anda" }, { status: 403 });
   if ((body.action === "start" || body.action === "restart") && isSuspended(body.uuid)) {
     return NextResponse.json({ error: "masa aktif habis — perpanjang langganan di Billing" }, { status: 402 });
   }
 
   try {
     await wingsPower(body.uuid, body.action);
-    audit(`wings.power.${body.action}`, body.uuid, "ok");
+    audit(`wings.server.${body.action}`, body.uuid, "ok");
     return NextResponse.json({ ok: true });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    audit(`wings.power.${body.action}`, body.uuid, "gagal", { error: msg });
+    audit(`wings.server.${body.action}`, body.uuid, "gagal", { error: msg });
     return NextResponse.json({ error: msg }, { status: 502 });
   }
 }

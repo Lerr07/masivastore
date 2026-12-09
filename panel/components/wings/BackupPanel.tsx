@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 
 type BackupItem = { name: string; file: string; bytes: number; created: string };
+type Usage = { used: number; limit: number; count: number };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -30,6 +31,7 @@ function human(bytes: number): string {
 export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRestore?: boolean }) {
   const { show } = useToast();
   const [items, setItems] = useState<BackupItem[] | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -37,7 +39,12 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
   const load = useCallback(async () => {
     setError(null);
     try {
-      setItems(await api<BackupItem[]>(`/api/wings/backups?uuid=${encodeURIComponent(uuid)}`));
+      const [rows, u] = await Promise.all([
+        api<BackupItem[]>(`/api/wings/backups?uuid=${encodeURIComponent(uuid)}`),
+        api<Usage>(`/api/wings/backups?uuid=${encodeURIComponent(uuid)}&op=usage`).catch(() => null),
+      ]);
+      setItems(rows);
+      setUsage(u);
     } catch (e) {
       setError((e as Error).message);
       setItems([]);
@@ -102,6 +109,11 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
       <div className="fm-bar">
         <span className="mut">Backup = arsip tar seluruh volume server di node.</span>
         <span style={{ flex: 1 }} />
+        {usage ? (
+          <span className="mut" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+            {human(usage.used)} / {human(usage.limit)} · {usage.count} arsip
+          </span>
+        ) : null}
         <input
           placeholder="nama (opsional)"
           value={name}
@@ -134,6 +146,13 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
                 </span>
               </div>
               <div className="btns">
+                <a
+                  href={`/api/wings/backups?uuid=${encodeURIComponent(uuid)}&op=download&file=${encodeURIComponent(b.file)}`}
+                  className="btn"
+                  style={{ textDecoration: "none" }}
+                >
+                  Unduh
+                </a>
                 {canRestore ? (
                   <button type="button" disabled={busy} onClick={() => void restore(b)}>
                     Restore

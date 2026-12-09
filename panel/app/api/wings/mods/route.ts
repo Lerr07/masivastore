@@ -13,8 +13,8 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbFindWingsServer } from "@/lib/wings-db";
 import { canAccess } from "@/lib/access";
-import { downloadTo, installed, modsTarget, pickVersion, search, type ModKind } from "@/lib/modrinth";
-import { safeJoin, volumeDir } from "@/lib/volume";
+import { checkUpdates, downloadTo, installed, modsTarget, pickVersion, search, type ModKind } from "@/lib/modrinth";
+import { safeJoin, volumeDir, withWritable } from "@/lib/volume";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +33,19 @@ export async function GET(req: NextRequest) {
 
   const target = modsTarget(srv);
   const q = url.searchParams.get("q");
+
+  // ?op=updates — cek versi terbaru semua jar (mahal: 1–2 request Modrinth per
+  // berkas), jadi hanya saat diminta, bukan otomatis tiap buka tab.
+  // Diperiksa SEBELUM cabang daftar, karena permintaan ini tidak membawa `q`.
+  if (url.searchParams.get("op") === "updates") {
+    if (!target.ok) return NextResponse.json({ target, updates: [] });
+    const dir = path.join(volumeDir(uuid), target.dir);
+    try {
+      return NextResponse.json({ updates: await checkUpdates(dir, target.loader, target.mc) });
+    } catch (e) {
+      return err((e as Error).message, 502);
+    }
+  }
 
   if (!q) {
     if (!target.ok) return NextResponse.json({ target, installed: [] });
@@ -77,7 +90,7 @@ export async function POST(req: NextRequest) {
       const loader = body.loader ?? target.loader;
       const mc = body.mc ?? target.mc;
       const version = await pickVersion(body.slug, loader, mc);
-      const out = await downloadTo(version, dir);
+      const out = await withWritable(body.uuid, () => downloadTo(version, dir));
       audit("wings.mods.install", body.uuid, "ok", { slug: body.slug, file: out.file, version: version.version_number });
       return NextResponse.json({ ok: true, ...out, version: version.version_number });
     }
@@ -85,9 +98,21 @@ export async function POST(req: NextRequest) {
       if (!body.file) return err("file wajib");
       const p = safeJoin(dir, body.file);
       if (!/\.(jar|zip)$/i.test(p)) return err("hanya .jar/.zip yang bisa dihapus di sini");
-      await fs.unlink(p);
+      await withWritable(body.uuid, () => fs.unlink(p));
       audit("wings.mods.delete", body.uuid, "ok", { file: body.file });
       return NextResponse.json({ ok: true });
+    }
+    if (body.op === "update") {
+      // Ganti satu jar lama dengan versi terbaru: unduh dulu ke berkas .tmp,
+      // baru hapus yang lama. Kalau unduhan gagal, server tetap punya jar lama.
+      if (!body.slug) return err("slug wajib");
+      if (!body.file) return err("file wajib");
+      const version = await pickVersion(body.slug, body.loader ?? target.loader, body.mc ?? target.mc);
+      const out = await withWritable(body.uuid, () => downloadTo(version, dir));
+      const old = safeJoin(dir, body.file);
+      if (out.file !== body.file && /\.jar$/i.test(old)) await withWritable(body.uuid, () => fs.rm(old, { force: true }));
+      audit("wings.mods.update", body.uuid, "ok", { from: body.file, to: out.file, version: version.version_number });
+      return NextResponse.json({ ok: true, ...out, version: version.version_number });
     }
     return err("op tidak dikenal");
   } catch (e) {

@@ -132,6 +132,71 @@ export async function downloadTo(version: Version, dir: string): Promise<{ file:
 
 export type InstalledFile = { name: string; bytes: number; modified: string };
 
+export type UpdateInfo = {
+  file: string;
+  /** slug proyek Modrinth, kalau dikenal */
+  project: string | null;
+  current: string;
+  latest: string;
+  update: boolean;
+};
+
+type VersionFileLookup = {
+  project_id: string;
+  version_number: string;
+};
+
+/**
+ * Cek versi terbaru tiap jar terpasang.
+ *
+ * Identifikasi berkas pakai sha1 → Modrinth `/version_file/{hash}`. Itu satu
+ * request per berkas dan tidak menebak slug dari nama file (nama bisa di-rename
+ * user). Berkas yang tak ada di Modrinth (jar lokal, fork) dilewati, bukan
+ * ditandai error — bukan urusan panel menilai isi jar orang.
+ */
+export async function checkUpdates(dir: string, loader?: string | null, mc?: string | null): Promise<UpdateInfo[]> {
+  const { createHash } = await import("node:crypto");
+  const files = (await installed(dir)).filter((f) => /\.jar$/i.test(f.name));
+  const out: UpdateInfo[] = [];
+
+  // 4 sekaligus: Modrinth membatasi laju, tapi 4 aman dan tak menggantung lama.
+  for (let i = 0; i < files.length; i += 4) {
+    const chunk = files.slice(i, i + 4);
+    const results = await Promise.all(
+      chunk.map(async (f): Promise<UpdateInfo | null> => {
+        try {
+          const buf = await fs.readFile(path.join(dir, f.name));
+          const sha1 = createHash("sha1").update(buf).digest("hex");
+          const vr = await fetch(`${API}/version_file/${sha1}?algorithm=sha1`, {
+            headers: { "User-Agent": UA },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!vr.ok) return null;
+          const cur = (await vr.json()) as VersionFileLookup;
+          const latest = await pickVersion(cur.project_id, loader ?? null, mc ?? null);
+          const proj = await fetch(`${API}/project/${cur.project_id}`, {
+            headers: { "User-Agent": UA },
+            signal: AbortSignal.timeout(10_000),
+          })
+            .then((r) => (r.ok ? (r.json() as Promise<{ slug?: string }>) : null))
+            .catch(() => null);
+          return {
+            file: f.name,
+            project: proj?.slug ?? null,
+            current: cur.version_number,
+            latest: latest.version_number,
+            update: latest.version_number !== cur.version_number,
+          };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const r of results) if (r) out.push(r);
+  }
+  return out;
+}
+
 export async function installed(dir: string): Promise<InstalledFile[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
   const out: InstalledFile[] = [];

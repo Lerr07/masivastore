@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Operasi volume server yang butuh root: backup, restore, list, hapus.
+# Dipanggil panel (user mcpanel) lewat sudo NOPASSWD, argumen divalidasi ketat.
+set -euo pipefail
+VOL=""; VOL_ROOT="/var/lib/pterodactyl/volumes"
+BAK_ROOT="/var/backups/pterodactyl"
+uuid_ok() { [[ "${1:-}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
+need_uuid() { uuid_ok "$1" || { echo "uuid tidak sah" >&2; exit 2; }; VOL="$VOL_ROOT/$1"; [[ -d $VOL ]] || { echo "volume tidak ada" >&2; exit 3; }; }
+
+case "${1:-}" in
+  backup)
+    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
+    name="${3:-$(date +%Y%m%d-%H%M%S)}"
+    [[ "$name" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "nama tidak sah" >&2; exit 2; }
+    tar -czf "$BAK_ROOT/${2}/${name}.tar.gz" -C "$VOL" .
+    echo "$name.tar.gz" ;;
+  list)
+    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
+    find "$BAK_ROOT/${2}" -maxdepth 1 -name "*.tar.gz" -printf "%f %s %TY-%Tm-%TdT%TH:%TM:%TS\n" | sort -r ;;
+  restore)
+    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
+    [[ -f "$f" ]] || { echo "backup tidak ada" >&2; exit 3; }
+    find "$VOL" -mindepth 1 -delete
+    tar -xzf "$f" -C "$VOL"
+    chown -R pterodactyl:pterodactyl "$VOL"; echo ok ;;
+  delete)
+    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
+    rm -f -- "$f"; echo ok ;;
+  backup-file)
+    # Kirim isi satu arsip ke stdout (tombol Unduh backup).
+    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
+    [[ -f "$f" ]] || { echo "backup tidak ada" >&2; exit 3; }
+    cat -- "$f" ;;
+  usage)
+    # Total byte seluruh backup server ini (untuk kuota di UI).
+    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
+    find "$BAK_ROOT/${2}" -maxdepth 1 -name '*.tar.gz' -printf '%s\n' | awk '{s+=$1} END{print s+0}' ;;
+  fixperms)
+    # Wings kadang membuat volume dengan mode 2755 (tanpa g+w), padahal panel
+    # menulis sebagai mcpanel yang hanya anggota grup `pterodactyl`. Panel
+    # memanggil ini sekali saat tulis/zig pertama gagal EACCES.
+    need_uuid "${2:-}"
+    chmod -R g+rwX "$VOL" && chmod g+s "$VOL" && echo ok ;;
+  *) echo "pakai: backup|list|restore|delete|backup-file|usage|fixperms <uuid> [nama]" >&2; exit 1 ;;
+esac

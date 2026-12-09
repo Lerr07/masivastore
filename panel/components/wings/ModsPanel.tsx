@@ -20,6 +20,7 @@ type Hit = {
 };
 
 type InstalledFile = { name: string; bytes: number; modified: string };
+type UpdateInfo = { file: string; project: string | null; current: string; latest: string; update: boolean };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -42,6 +43,8 @@ export function ModsPanel({ uuid }: { uuid: string }) {
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // null = belum dicek; array = hasil cek (kosong berarti tak ada jar di Modrinth).
+  const [updates, setUpdates] = useState<UpdateInfo[] | null>(null);
 
   const loadInstalled = useCallback(async () => {
     try {
@@ -97,6 +100,39 @@ export function ModsPanel({ uuid }: { uuid: string }) {
     try {
       await api("/api/wings/mods", { method: "POST", body: JSON.stringify({ uuid, op: "delete", file }) });
       show("dihapus");
+      void loadInstalled();
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const checkUpd = async () => {
+    setBusy("updates");
+    setError(null);
+    try {
+      const r = await api<{ updates: UpdateInfo[] }>(`/api/wings/mods?uuid=${encodeURIComponent(uuid)}&op=updates`);
+      setUpdates(r.updates);
+      const n = r.updates.filter((u) => u.update).length;
+      show(n ? `${n} berkas punya versi baru` : "semua sudah versi terbaru");
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const updateOne = async (u: UpdateInfo) => {
+    if (!u.project) return;
+    setBusy(u.file);
+    try {
+      const r = await api<{ file: string; version: string }>("/api/wings/mods", {
+        method: "POST",
+        body: JSON.stringify({ uuid, op: "update", slug: u.project, file: u.file }),
+      });
+      show(`${r.file} → ${r.version}`);
+      setUpdates(null);
       void loadInstalled();
     } catch (e) {
       show((e as Error).message, "err");
@@ -174,29 +210,43 @@ export function ModsPanel({ uuid }: { uuid: string }) {
       <div className="ph2" style={{ padding: "12px 16px 0" }}>
         <h2>Terpasang</h2>
         <span className="s">{files.length} berkas</span>
+        <div className="right">
+          <button type="button" className="ghost" disabled={busy === "updates" || files.length === 0} onClick={() => void checkUpd()}>
+            {busy === "updates" ? "memeriksa…" : "Cek update"}
+          </button>
+        </div>
       </div>
       {files.length === 0 ? (
         <p className="pad mut">belum ada {target.kind === "plugin" ? "plugin" : "mod"} di {target.dir}/</p>
       ) : (
         <div className="list">
-          {files.map((f) => (
-            <div key={f.name} className="row">
-              <div className="nm">
-                <b className="mono" style={{ fontSize: 12.5 }}>
-                  {f.name}
-                </b>
-                <span>
-                  {(f.bytes / 1024 / 1024).toFixed(2)} MB
-                  {f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
-                </span>
+          {files.map((f) => {
+            const u = updates?.find((x) => x.file === f.name);
+            return (
+              <div key={f.name} className="row">
+                <div className="nm">
+                  <b className="mono" style={{ fontSize: 12.5 }}>
+                    {f.name}
+                  </b>
+                  <span>
+                    {(f.bytes / 1024 / 1024).toFixed(2)} MB
+                    {f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
+                    {u ? ` · ${u.current}${u.update ? ` → ${u.latest}` : " (terbaru)"}` : ""}
+                  </span>
+                </div>
+                <div className="btns">
+                  {u?.update && u.project ? (
+                    <button type="button" className="p" disabled={busy === f.name} onClick={() => void updateOne(u)}>
+                      {busy === f.name ? "memperbarui…" : "Perbarui"}
+                    </button>
+                  ) : null}
+                  <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
+                    Hapus
+                  </button>
+                </div>
               </div>
-              <div className="btns">
-                <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
-                  Hapus
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       <p className="pad mut" style={{ fontSize: 12 }}>

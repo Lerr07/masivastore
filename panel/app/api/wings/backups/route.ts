@@ -10,7 +10,11 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbFindWingsServer } from "@/lib/wings-db";
 import { canAccess, isOwner } from "@/lib/access";
-import { createBackup, deleteBackup, listBackups, restoreBackup } from "@/lib/volume";
+import { backupUsage, createBackup, deleteBackup, listBackups, readBackup, restoreBackup } from "@/lib/volume";
+
+// Kuota backup per server. Wings aslinya pakai kuota global per node; panel ini
+// satu node, jadi angka tetap + bisa dinaikkan lewat env kalau perlu.
+const BACKUP_QUOTA_BYTES = Number(process.env.BACKUP_QUOTA_MB ?? 2048) * 1024 * 1024;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,11 +33,32 @@ function srv(uuid: string | null, me: Parameters<typeof canAccess>[0]) {
 export async function GET(req: NextRequest) {
   const me = await requireUser();
   if (!me) return err("belum masuk", 401);
-  const uuid = new URL(req.url).searchParams.get("uuid");
+  const url = new URL(req.url);
+  const uuid = url.searchParams.get("uuid");
+  const op = url.searchParams.get("op");
   const s = srv(uuid, me);
   if (s === "denied") return err("bukan server Anda", 403);
   if (!s) return err("server tidak ada", 404);
   try {
+    if (op === "usage") {
+      // Kuota: pakai nilai yang benar-benar ada di disk, bukan angka karangan.
+      const used = await backupUsage(uuid!);
+      return NextResponse.json({ used, limit: BACKUP_QUOTA_BYTES, count: (await listBackups(uuid!)).length });
+    }
+    if (op === "download") {
+      const file = url.searchParams.get("file") ?? "";
+      if (!confirmRestoreNote(file)) return err("nama backup tidak sah");
+      const buf = await readBackup(uuid!, file);
+      audit("wings.backup.download", uuid!, "ok", { file, bytes: buf.length });
+      return new NextResponse(new Uint8Array(buf), {
+        headers: {
+          "Content-Type": "application/gzip",
+          "Content-Length": String(buf.length),
+          "Content-Disposition": `attachment; filename="${file}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     return NextResponse.json(await listBackups(uuid!));
   } catch (e) {
     return err((e as Error).message, 500);

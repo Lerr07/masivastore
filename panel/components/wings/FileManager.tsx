@@ -217,6 +217,28 @@ export function FileManager({ uuid }: { uuid: string }) {
                     </a>
                   </>
                 ) : null}
+                {f.directory ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      // Zip isi folder jadi <nama>.zip di folder induk.
+                      const out = dir ? `${dir}/${f.name}.zip` : `${f.name}.zip`;
+                      void act("zip", { paths: [f.path], out }, "di-zip");
+                    }}
+                  >
+                    Zip
+                  </button>
+                ) : null}
+                {!f.directory && /\.zip$/i.test(f.name) ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void act("unzip", { path: f.path }, "diekstrak")}
+                  >
+                    Ekstrak
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {

@@ -2,16 +2,17 @@
 //   ?uuid=...&op=list&path=
 //   ?uuid=...&op=read&path=
 //   ?uuid=...&op=download&path=
-// POST /api/wings/files — op: write|mkdir|rename|delete|upload
+// POST /api/wings/files — op: write|mkdir|rename|delete|upload|zip|unzip
 // Panel dan Wings satu host; panel (mcpanel) menulis lewat izin grup volume.
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
+import { audit } from "@/lib/db";
 import { dbFindWingsServer } from "@/lib/wings-db";
-import { canAccess } from "@/lib/access";
-import { listDir, readText, relFrom, safeJoin, volumeDir, MAX_FILE_BYTES } from "@/lib/volume";
+import { canAccess, canWrite } from "@/lib/access";
+import { listDir, readText, relFrom, safeJoin, unzipTo, volumeDir, withWritable, zipEntries, MAX_FILE_BYTES } from "@/lib/volume";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ function guard(uuid: string | null, me: Parameters<typeof canAccess>[0]) {
   if (!srv) return { error: err("server tidak ada", 404) };
   if (!canAccess(me, srv)) return { error: err("bukan server Anda", 403) };
   try {
-    return { uuid, volume: volumeDir(uuid) };
+    return { uuid, volume: volumeDir(uuid), canWrite: canWrite(me, srv) };
   } catch (e) {
     return { error: err((e as Error).message) };
   }
@@ -80,6 +81,8 @@ export async function POST(req: NextRequest) {
   };
   const g = guard(body.uuid ?? null, me);
   if ("error" in g) return g.error;
+  // viewer (grant baca saja) tidak boleh menulis apa pun.
+  if (!g.canWrite) return err("akses Anda hanya baca di server ini", 403);
   const rel = body.path ?? "";
   try {
     switch (body.op) {
@@ -88,21 +91,27 @@ export async function POST(req: NextRequest) {
         if (Buffer.byteLength(body.content) > MAX_FILE_BYTES) return err("file terlalu besar");
         const p = safeJoin(g.volume, rel);
         if (!rel) return err("path wajib");
-        await fs.mkdir(path.dirname(p), { recursive: true });
-        await fs.writeFile(p, body.content, "utf8");
+        const text = body.content;
+        await withWritable(g.uuid, async () => {
+          await fs.mkdir(path.dirname(p), { recursive: true });
+          await fs.writeFile(p, text, "utf8");
+        });
+        audit("wings.files.write", g.uuid, "ok", { path: rel });
         return NextResponse.json({ ok: true });
       }
       case "mkdir": {
         if (!rel) return err("nama wajib");
-        await fs.mkdir(safeJoin(g.volume, rel), { recursive: true });
+        await withWritable(g.uuid, () => fs.mkdir(safeJoin(g.volume, rel), { recursive: true }));
         return NextResponse.json({ ok: true });
       }
       case "rename": {
         if (!rel || !body.to) return err("path dan to wajib");
         const from = safeJoin(g.volume, rel);
         const to = safeJoin(g.volume, body.to);
-        await fs.mkdir(path.dirname(to), { recursive: true });
-        await fs.rename(from, to);
+        await withWritable(g.uuid, async () => {
+          await fs.mkdir(path.dirname(to), { recursive: true });
+          await fs.rename(from, to);
+        });
         return NextResponse.json({ ok: true });
       }
       case "delete": {
@@ -110,7 +119,8 @@ export async function POST(req: NextRequest) {
         const p = safeJoin(g.volume, rel);
         // Jangan biarkan direktori kosong-via-rm abal: tolak akar volume.
         if (relFrom(g.volume, p) === "") return err("akar volume tidak bisa dihapus");
-        await fs.rm(p, { recursive: true, force: true });
+        await withWritable(g.uuid, () => fs.rm(p, { recursive: true, force: true }));
+        audit("wings.files.delete", g.uuid, "ok", { path: rel });
         return NextResponse.json({ ok: true });
       }
       case "upload": {
@@ -119,9 +129,28 @@ export async function POST(req: NextRequest) {
         const buf = Buffer.from(b64, "base64");
         if (buf.length > 50 * 1024 * 1024) return err("berkas > 50 MB");
         const p = safeJoin(g.volume, rel);
-        await fs.mkdir(path.dirname(p), { recursive: true });
-        await fs.writeFile(p, buf);
+        await withWritable(g.uuid, async () => {
+          await fs.mkdir(path.dirname(p), { recursive: true });
+          await fs.writeFile(p, buf);
+        });
         return NextResponse.json({ ok: true });
+      }
+      case "zip": {
+        // `paths` = entri yang dipilih di folder aktif; `out` = nama arsip.
+        const b = body as { paths?: string[]; out?: string };
+        if (!Array.isArray(b.paths) || !b.paths.length) return err("pilih dulu berkas/folder");
+        if (!b.out) return err("nama arsip wajib");
+        const r = await zipEntries(g.uuid, b.paths, b.out);
+        audit("wings.files.zip", g.uuid, "ok", r);
+        return NextResponse.json({ ok: true, ...r });
+      }
+      case "unzip": {
+        const b = body as { dest?: string };
+        if (!rel) return err("path wajib");
+        const dest = b.dest ?? rel.replace(/\.zip$/i, "");
+        const r = await unzipTo(g.uuid, rel, dest);
+        audit("wings.files.unzip", g.uuid, "ok", { rel, dest, ...r });
+        return NextResponse.json({ ok: true, dest, ...r });
       }
       default:
         return err("op tidak dikenal: " + (body.op ?? "(kosong)"));

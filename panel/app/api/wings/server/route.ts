@@ -7,7 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbFindWingsServer, dbUpdateWingsServer } from "@/lib/wings-db";
-import { canAccess, isOwner } from "@/lib/access";
+import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { wingsSyncServer } from "@/lib/wings-client";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   const me = await requireUser();
-  if (!me || me.role !== "owner") return err("hanya owner", 403);
+  if (!me) return err("belum masuk", 401);
   const body = (await req.json().catch(() => ({}))) as {
     uuid?: string;
     name?: string;
@@ -46,8 +46,17 @@ export async function PATCH(req: NextRequest) {
   if (!body.uuid) return err("uuid wajib");
   const srv = dbFindWingsServer(body.uuid);
   if (!srv) return err("server tidak ada", 404);
+  if (!canAccess(me, srv)) return err("bukan server Anda", 403);
+
+  // Klien boleh mengganti nama & deskripsi server miliknya (rename di header).
+  // Semua kunci lain — image, RAM, port, startup, env — tetap admin saja.
+  const onlyMeta = Object.keys(body).every((k) => k === "uuid" || k === "name" || k === "description");
+  if (!isOwner(me) && !(onlyMeta && canWrite(me, srv))) {
+    return err("hanya owner — klien hanya bisa mengganti nama & deskripsi", 403);
+  }
 
   const patch: Parameters<typeof dbUpdateWingsServer>[1] = {};
+  const renaming = typeof body.name === "string" && body.name.trim() && body.name.trim() !== srv.name;
   if (typeof body.name === "string" && body.name.trim()) patch.name = body.name.trim();
   if (body.description !== undefined) patch.description = body.description;
   if (typeof body.image === "string" && body.image.trim()) patch.image = body.image.trim();
@@ -74,7 +83,7 @@ export async function PATCH(req: NextRequest) {
   } catch {
     /* Wings mungkin offline; baris panel tetap sumber kebenaran */
   }
-  audit("wings.server.update", body.uuid, "ok", patch);
+  audit(renaming ? "wings.server.rename" : "wings.server.update", body.uuid, "ok", patch);
   return NextResponse.json({ ok: true });
 }
 
