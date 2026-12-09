@@ -40,9 +40,24 @@ function resultCls(result: string): string {
 }
 
 function resultTxt(result: string): string {
-  if (result === "ok") return "berhasil";
-  if (result === "failed") return "gagal";
-  return result;
+ if (result === "ok") return "berhasil";
+ if (result === "failed") return "gagal";
+ return result;
+}
+
+/** Baris identik bersebelahan (satu aksi menyentuh banyak server) jadi satu baris
+ *  dengan hitungan — delapan "port node diubah" menenggelamkan aksi yang lain. */
+function collapse(items: Entry[]): (Entry & { n: number })[] {
+ const out: (Entry & { n: number })[] = [];
+ for (const e of items) {
+  const last = out[out.length - 1];
+  if (last && last.action === e.action && last.target === e.target && last.result === e.result) {
+   last.n += 1;
+  } else {
+   out.push({ ...e, n: 1 });
+  }
+ }
+ return out;
 }
 
 export function LedgerPanel() {
@@ -52,7 +67,7 @@ export function LedgerPanel() {
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/audit?limit=8", { cache: "no-store" })
+    fetch("/api/audit?limit=24", { cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
@@ -95,7 +110,7 @@ export function LedgerPanel() {
         </ul>
       ) : (
         <ul className="ledge">
-          {items.map((e) => (
+          {collapse(items).slice(0, 8).map((e) => (
             <li key={e.id}>
               <span className="lt" title={e.ts}>
                 {ago(e.ts)}
@@ -108,6 +123,7 @@ export function LedgerPanel() {
                     <b>{e.target}</b>
                   </>
                 ) : null}
+                {e.n > 1 ? <span className="mut"> ×{e.n}</span> : null}
               </span>
               <span className={resultCls(e.result)}>{resultTxt(e.result)}</span>
             </li>

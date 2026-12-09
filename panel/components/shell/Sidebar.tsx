@@ -32,6 +32,8 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   // Member juga mengurus mod dan backup server miliknya; API /api/server/[id]
   // sudah memeriksa grant per server, jadi pintu ini aman dibuka.
+  // /orders memuat tombol Setujui/Tolak milik owner, jadi tetap pintu owner;
+  // member melihat riwayat pesanannya di /billing (mutasi saldo per pesanan).
   const MEMBER_NAV = ["/", "/servers", "/mods", "/backups", "/order", "/billing", "/account"];
   const nav =
     role === "member"

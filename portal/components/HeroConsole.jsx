@@ -64,7 +64,6 @@ export default function HeroConsole() {
             {"\n"}
           </Fragment>
         ))}
-        <span className="cur" />
       </pre>
     </div>
   );

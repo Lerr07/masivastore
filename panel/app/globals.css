@@ -231,7 +231,10 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
 }
 
 .sumline { margin: 0 0 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut); }
-.sumline.warn { color: var(--bad); font-weight: 600; }
+/* Tiga keadaan, tiga warna (DESIGN.md Word-Paired Status): sebagian mati = amber
+   (butuh perhatian), semua mati = merah (gangguan), semua hidup = netral. */
+.sumline.warn { color: var(--warn); font-weight: 600; }
+.sumline.bad { color: var(--bad); font-weight: 600; }
 
 /* ---------- summary strip ---------- */
 /* Empat KPI berbagi sisa ruang; sparkline mendapat porsi proporsional (bukan
@@ -249,6 +252,7 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
 }
 .stat b i { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); margin-left: 2px; }
 .stat .up { color: var(--ok); }
+.stat .warn { color: var(--warn); }
 .stat .down { color: var(--bad); }
 .spark {
   border-right: 0 !important; padding: 10px 14px;
@@ -283,9 +287,10 @@ table.ct td, table.ct th { overflow: hidden; text-overflow: ellipsis; }
 }
 th {
   font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
-  text-transform: uppercase; color: var(--mut); padding: 7px 16px;
+  text-transform: uppercase; color: var(--mut); padding: 7px 16px; text-align: left;
   border-bottom: 1px solid var(--line); background: var(--panel-2); white-space: nowrap;
 }
+th.num { text-align: right; }
 td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .srv-name { font-weight: 650; letter-spacing: -0.01em; }
 tbody tr:last-child td { border-bottom: 0; }
@@ -357,7 +362,7 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .meter.warn i { background-color: var(--warn); }
 .meter.bad i { background-color: var(--bad); }
 .meter i { background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 10px); }
-.ram { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ram { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; }
 .ram .meter { flex: 1 1 88px; min-width: 64px; }
 .ram span {
   font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums;

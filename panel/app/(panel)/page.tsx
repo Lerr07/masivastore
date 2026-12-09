@@ -31,16 +31,23 @@ export default function DashboardPage() {
           <p>{loading ? "memuat status server…" : `${rows.length} server terdaftar`}</p>
         </div>
         <div className="act">
-          <label className="search">
-            <Icon name="search" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari server…"
-              aria-label="Cari server"
-            />
-          </label>
+          {rows.length > 3 ? (
+            <label className="search">
+              <Icon name="search" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari server…"
+                aria-label="Cari server"
+              />
+            </label>
+          ) : null}
+          {role === "member" ? (
+            <Link className="btn" href="/order">
+              Sewa server
+            </Link>
+          ) : null}
         </div>
       </div>
 

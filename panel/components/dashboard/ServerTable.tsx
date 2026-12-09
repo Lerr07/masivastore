@@ -35,10 +35,11 @@ function ColGroup() {
       <col />
       <col style={{ width: 136 }} />
       <col style={{ width: 156 }} />
-      <col style={{ width: 78 }} />
+      {/* 84px: "PEMAIN" butuh 81px pada tracking 0.07em — 78px memotongnya jadi "PEMA…". */}
+      <col style={{ width: 84 }} />
       <col style={{ width: 60 }} />
       <col style={{ width: 60 }} />
-      <col style={{ width: 200 }} />
+      <col style={{ width: 190 }} />
       <col style={{ width: 172 }} />
     </colgroup>
   );
@@ -128,7 +129,7 @@ export function ServerTable({
             <th className="num">Pemain</th>
             <th className="num">TPS</th>
             <th className="num">CPU</th>
-            <th>RAM (MB)</th>
+            <th className="num">RAM (MB)</th>
             <th />
           </tr>
         </thead>
@@ -198,17 +199,17 @@ export function ServerTable({
                   <span title={addrOf(row)}>{addrOf(row)}</span>
                 </td>
                 <td className="num" data-l="Pemain">
-                  {playersLabel(players, max)}
+                  {isOn(row.status) ? playersLabel(players, max) : <span className="mut">—</span>}
                 </td>
                 {isOn(row.status) ? (
                   <>
                     <td className="num" data-l="TPS">
-                      {tps === null ? <span className="mut">tidak ada data</span> : tps.toFixed(1)}
+                      {tps === null ? <span className="mut">—</span> : tps.toFixed(1)}
                     </td>
                     <td className="num" data-l="CPU">
-                      {cpu === null || cpu === undefined ? <span className="mut">tidak ada data</span> : `${fmtNum(cpu)}%`}
+                      {cpu === null || cpu === undefined ? <span className="mut">—</span> : `${fmtNum(cpu)}%`}
                     </td>
-                    <td className="c-ram" data-l="RAM">
+                    <td className="num c-ram" data-l="RAM">
                       <span className="ram">
                         <span className={`meter ${meterCls(pct)}`} title={`RAM ${fmtNum(used)}/${fmtNum(limit)} MB`}>
                           <i style={{ width: `${Math.min(100, pct)}%` }} />

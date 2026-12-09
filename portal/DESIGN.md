@@ -17,6 +17,8 @@ colors:
   sage-soft: "rgba(127,170,94,0.16)"
   sage-line: "rgba(127,170,94,0.32)"
   on-sage: "#12180d"
+  mask-solid: "#000000"
+  mask-soft: "rgba(0,0,0,0.4)"
 typography:
   display:
     fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
@@ -30,12 +32,41 @@ typography:
     fontWeight: 400
     lineHeight: 1.25
     letterSpacing: "-0.01em"
+  headline-sm:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "clamp(28px, 4vw, 42px)"
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: "-0.02em"
+  headline-md:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "clamp(28px, 4vw, 40px)"
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: "-0.02em"
   title:
     fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
     fontSize: "20px"
     fontWeight: 500
     lineHeight: 1.3
     letterSpacing: "-0.01em"
+  subtitle:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "22px"
+    fontWeight: 500
+    lineHeight: 1.35
+    letterSpacing: "-0.01em"
+  lede:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "17px"
+    fontWeight: 400
+    lineHeight: 1.55
+  price:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "26px"
+    fontWeight: 600
+    lineHeight: 1.1
+    letterSpacing: "-0.02em"
   body:
     fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
     fontSize: "16px"
@@ -51,14 +82,28 @@ typography:
     fontSize: "12.5px"
     fontWeight: 400
     lineHeight: 1.9
+  ui:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.5
+  ui-strong:
+    fontFamily: "Sora, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "15px"
+    fontWeight: 500
+    lineHeight: 1.45
   wordmark:
     fontFamily: "'Press Start 2P', ui-monospace, monospace"
     fontSize: "13px"
     fontWeight: 400
     letterSpacing: "0em"
 rounded:
+  hair: "2px"
+  xs: "4px"
+  code: "5px"
   sm: "8px"
-  md: "12px"
+  md: "9px"
+  lg-chunk: "12px"
   lg: "16px"
   pill: "9999px"
 spacing:

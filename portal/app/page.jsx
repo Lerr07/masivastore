@@ -15,13 +15,12 @@ export default function Home() {
       <section className="hero">
         <div className="wrap hero-in">
           <div>
-            <p className="mono">Server Minecraft Java dan Bedrock</p>
             <h1>
               Server Minecraft yang kamu <em>pegang sendiri</em>.
             </h1>
             <p className="lede wrap-p">
-              Sewa server, live console, berkas, mod, backup, dan jadwal otomatis di
-              panelmu. Untuk main bareng teman tanpa ribet.
+              Sewa server Java maupun Bedrock, live console, berkas, mod, backup, dan jadwal
+              otomatis di panelmu. Untuk main bareng teman tanpa ribet.
             </p>
             <div className="cta">
               <Link className="btn primary" href="/cara-order/">Mulai dari paket Wood</Link>
