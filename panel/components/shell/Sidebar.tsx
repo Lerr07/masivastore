@@ -27,9 +27,9 @@ export function Sidebar({ me, role = "owner" }: { me?: { name: string; role: str
     <aside className="side">
       <div className="brand">
         <div className="logo">
-          {/* mark-64 = potongan kepala maskot tanpa wordmark; terbaca di 28 px. */}
+          {/* Logo utuh (shield + maskot + wordmark), sudah di-trim tepi transparannya. */}
           {/* eslint-disable-next-line @next/next/no-img-element -- aset lokal tetap, ukuran pasti */}
-          <img src="/brand/mark-64.png" alt="MasivaStore" width={28} height={28} />
+          <img src="/brand/logo-mark.png" alt="MasivaStore" width={34} height={34} />
         </div>
         <div>
           <b>MasivaStore</b>

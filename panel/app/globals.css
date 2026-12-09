@@ -133,10 +133,10 @@ body.dark .login-note { line-height: 1.65; }
 }
 .brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 6px; }
 .brand .logo {
-  width: 28px; height: 28px; border-radius: 3px; background: var(--accent-btn); color: #fff;
-  display: grid; place-items: center; font-weight: 700; font-size: 12.5px; letter-spacing: -0.02em;
-  overflow: hidden;
+  width: 34px; height: 34px; flex: 0 0 auto;
+  display: grid; place-items: center;
 }
+/* Logo utuh: tanpa latar, tanpa sudut membulat, tanpa overflow — tidak ada yang terpotong. */
 .brand .logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .brand b { font-size: 13.5px; font-weight: 650; display: block; line-height: 1.25; letter-spacing: -0.01em; }
 .brand small { font-size: 11.5px; color: var(--mut); font-family: var(--mono); }
@@ -897,7 +897,7 @@ textarea.editor {
     overflow-x: auto;
   }
   .side .brand { padding: 0; flex: 0 0 auto; min-width: 0; }
-  .side .brand .logo { border-radius: var(--r-sm); }
+  .side .brand .logo { width: 30px; height: 30px; }
   /* Navigasi pindah ke tabbar bawah: bar atas hanya brand + toggle tema,
      jadi tidak ada dua salinan menu yang saling bersaing di layar sempit. */
   .side .navgroup { display: none; }
