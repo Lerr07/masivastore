@@ -53,6 +53,46 @@ function Logo({ hit }: { hit: Hit }) {
   );
 }
 
+/** Navigasi halaman: prev, jendela 5 nomor, next. */
+function Pager({
+  page,
+  totalPages,
+  busy,
+  onGo,
+}: {
+  page: number;
+  totalPages: number;
+  busy: boolean;
+  onGo: (p: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  const start = Math.max(1, Math.min(page - 2, totalPages - 4));
+  const nums: number[] = [];
+  for (let i = start; i < start + 5 && i <= totalPages; i++) nums.push(i);
+  return (
+    <div className="pager">
+      <button type="button" className="ghost" disabled={busy || page <= 1} onClick={() => onGo(page - 1)}>
+        prev
+      </button>
+      {nums.map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={n === page ? "p" : "ghost"}
+          disabled={busy}
+          aria-current={n === page ? "page" : undefined}
+          onClick={() => n !== page && onGo(n)}
+        >
+          {n}
+        </button>
+      ))}
+      <button type="button" className="ghost" disabled={busy || page >= totalPages} onClick={() => onGo(page + 1)}>
+        next
+      </button>
+    </div>
+  );
+}
+
 export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod" | null }) {
   const { show } = useToast();
   const [target, setTarget] = useState<Target | null>(null);
@@ -60,12 +100,39 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [popular, setPopular] = useState<Hit[]>([]);
+  const [popTotal, setPopTotal] = useState(0);
+  const [popPage, setPopPage] = useState(1);
+  const [popBusy, setPopBusy] = useState(false);
+  const POP_PER_PAGE = 10;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null = belum dicek; array = hasil cek (kosong berarti tak ada jar di Modrinth).
   const [updates, setUpdates] = useState<UpdateInfo[] | null>(null);
   // Nomor urut pencarian: hasil lama yang datang terlambat dibuang.
   const seq = useRef(0);
+
+  const loadPopular = useCallback(
+    async (t: Extract<Target, { ok: true }>, page: number) => {
+      setPopBusy(true);
+      try {
+        const r = await api<{ hits: Hit[]; total: number }>(
+          `/api/wings/mods?uuid=${encodeURIComponent(uuid)}&op=popular&page=${page}&limit=${POP_PER_PAGE}` +
+            `&kind=${t.kind}` +
+            (t.loader ? `&loader=${encodeURIComponent(t.loader)}` : "") +
+            (t.mc ? `&mc=${encodeURIComponent(t.mc)}` : ""),
+        );
+        setPopular(r.hits);
+        setPopTotal(r.total);
+        setPopPage(page);
+      } catch {
+        setPopular([]);
+        setPopTotal(0);
+      } finally {
+        setPopBusy(false);
+      }
+    },
+    [uuid],
+  );
 
   const loadInstalled = useCallback(async () => {
     try {
@@ -75,17 +142,11 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
       setTarget(r.target);
       setFiles(r.installed);
       if (!r.target.ok) return;
-      const t = r.target;
-      const p = await api<{ hits: Hit[] }>(
-        `/api/wings/mods?uuid=${encodeURIComponent(uuid)}&op=popular&kind=${t.kind}` +
-          (t.loader ? `&loader=${encodeURIComponent(t.loader)}` : "") +
-          (t.mc ? `&mc=${encodeURIComponent(t.mc)}` : ""),
-      ).catch(() => ({ hits: [] as Hit[] }));
-      setPopular(p.hits);
+      await loadPopular(r.target, 1);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [uuid]);
+  }, [uuid, loadPopular]);
 
   useEffect(() => {
     void loadInstalled();
@@ -249,7 +310,9 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
         <>
           <div className="ph2" style={{ padding: "12px 16px 0" }}>
             <h2>Sering dipakai</h2>
-            <span className="s">populer di Modrinth</span>
+            <span className="s">
+              {popTotal > 0 ? `${popTotal.toLocaleString("id-ID")} proyek` : "populer di Modrinth"}
+            </span>
           </div>
           <div className="list">
             {popular.map((h) => (
@@ -275,6 +338,12 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
               </div>
             ))}
           </div>
+          <Pager
+            page={popPage}
+            totalPages={Math.ceil(popTotal / POP_PER_PAGE)}
+            busy={popBusy}
+            onGo={(p) => target.ok && void loadPopular(target, p)}
+          />
         </>
       ) : null}
 

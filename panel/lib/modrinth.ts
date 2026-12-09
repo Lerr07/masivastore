@@ -75,18 +75,25 @@ export async function search(opts: {
 }
 
 /** Katalog rekomendasi: proyek terpopuler (index downloads) untuk loader+versi server. */
-export async function popular(opts: { kind: ModKind; loader?: string | null; mc?: string | null; limit?: number }): Promise<SearchHit[]> {
+export async function popular(opts: {
+  kind: ModKind;
+  loader?: string | null;
+  mc?: string | null;
+  limit?: number;
+  offset?: number;
+}): Promise<{ hits: SearchHit[]; total: number }> {
   const facets: string[][] = [[`project_type:${opts.kind}`]];
   if (opts.loader) facets.push([`categories:${opts.loader}`]);
   if (opts.mc) facets.push([`versions:${opts.mc}`]);
   const url = new URL(`${API}/search`);
-  url.searchParams.set("limit", String(Math.min(12, opts.limit ?? 6)));
+  url.searchParams.set("limit", String(Math.min(20, opts.limit ?? 10)));
+  url.searchParams.set("offset", String(Math.max(0, opts.offset ?? 0)));
   url.searchParams.set("index", "downloads");
   url.searchParams.set("facets", JSON.stringify(facets));
   const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Modrinth search ${res.status}`);
-  const j = (await res.json()) as { hits?: Array<Record<string, unknown>> };
-  return (j.hits ?? []).map((h) => ({
+  const j = (await res.json()) as { hits?: Array<Record<string, unknown>>; total_hits?: number };
+  const hits = (j.hits ?? []).map((h) => ({
     slug: String(h.slug ?? ""),
     title: String(h.title ?? h.slug ?? ""),
     description: String(h.description ?? ""),
@@ -95,6 +102,7 @@ export async function popular(opts: { kind: ModKind; loader?: string | null; mc?
     author: String(h.author ?? ""),
     project_type: String(h.project_type ?? ""),
   }));
+  return { hits, total: Number(j.total_hits ?? hits.length) };
 }
 
 type VersionFile = { url: string; filename: string; size: number; primary?: boolean };

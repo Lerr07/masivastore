@@ -34,13 +34,16 @@ export async function GET(req: NextRequest) {
   const target = modsTarget(srv);
   const q = url.searchParams.get("q");
 
-  // ?op=popular — rekomendasi untuk kartu "sering dipakai", hanya sekali per tab.
+  // ?op=popular — katalog "sering dipakai" dengan paginasi (?page=1..N).
   if (url.searchParams.get("op") === "popular") {
     const kind = (url.searchParams.get("kind") as ModKind | null) ?? (target.ok ? target.kind : "plugin");
     const loader = url.searchParams.get("loader") ?? (target.ok ? target.loader : null);
     const mc = url.searchParams.get("mc") ?? (target.ok ? target.mc : null);
+    const limit = Math.min(20, Math.max(1, Number(url.searchParams.get("limit") ?? 10) || 10));
+    const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
     try {
-      return NextResponse.json({ hits: await popular({ kind, loader, mc }) });
+      const r = await popular({ kind, loader, mc, limit, offset: (page - 1) * limit });
+      return NextResponse.json({ page, limit, ...r });
     } catch (e) {
       return err((e as Error).message, 502);
     }
