@@ -16,13 +16,14 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return j;
 }
 
-export function UsersPanel({ uuid, canShare }: { uuid: string; canShare: boolean }) {
+export function UsersPanel({ uuid, canShare, currentName }: { uuid: string; canShare: boolean; currentName?: string }) {
   const { show } = useToast();
   const [grants, setGrants] = useState<Grant[] | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [pick, setPick] = useState<number | "">("");
   const [role, setRole] = useState<"operator" | "viewer">("operator");
   const [busy, setBusy] = useState(false);
+  const [renameInput, setRenameInput] = useState(currentName ?? "");
 
   const load = useCallback(async () => {
     try {
@@ -72,8 +73,41 @@ export function UsersPanel({ uuid, canShare }: { uuid: string; canShare: boolean
 
   const available = candidates.filter((c) => !grants?.some((g) => g.user_id === c.id));
 
+  const rename = async () => {
+    const next = renameInput.trim();
+    if (!next || next === currentName) {
+      show("nama belum berubah");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/api/wings/server", { method: "PATCH", body: JSON.stringify({ uuid, name: next }) });
+      show("nama server diubah");
+      void load();
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div>
+      {/* Rename pindah ke sini (dari header): satu tempat untuk identitas & akses. */}
+      {canShare ? (
+        <div className="fm-bar">
+          <input
+            value={renameInput}
+            onChange={(e) => setRenameInput(e.target.value)}
+            placeholder="nama server"
+            maxLength={40}
+            style={{ minWidth: 200 }}
+          />
+          <button type="button" disabled={busy || !renameInput.trim() || renameInput.trim() === currentName} onClick={() => void rename()}>
+            Rename
+          </button>
+        </div>
+      ) : null}
       {canShare ? (
         <div className="fm-bar">
           <select value={pick} onChange={(e) => setPick(e.target.value === "" ? "" : Number(e.target.value))}>

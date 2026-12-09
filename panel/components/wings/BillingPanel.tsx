@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
 type Plan = { id: string; name: string; ram_mb: number; cpu_pct: number; storage_gb: number; slots: number; price_idr: number; best: string; active: number };
-type Sub = { server_uuid: string; user_id: number; plan_id: string; price_idr: number; period_end: string; status: string; grace_end: string | null };
+type Sub = { server_uuid: string; server_name?: string; user_id?: number; plan_id: string | null; price_idr: number; period_end: string | null; status: string; grace_end: string | null };
 type Topup = { id: number; user_id: number; username?: string; amount: number; status: string; created_at: string };
 type Order = { id: number; user_id: number; username?: string; plan: string; server_name: string; loader: string; mc_version: string; status: string; error: string | null; created_at: string };
 type Ledger = { delta: number; balance_after: number; ref: string | null; created_at: string };
@@ -41,6 +41,8 @@ export default function BillingPanel() {
   const [srvName, setSrvName] = useState("");
   const [loader, setLoader] = useState("paper");
   const [mcver, setMcver] = useState("");
+  const [versions, setVersions] = useState<string[]>([]);
+  const [tab, setTab] = useState<"langganan" | "saldo" | "mutasi" | "riwayat">("langganan");
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +64,28 @@ export default function BillingPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Dropdown versi: daftar diambil dari API (bukan isian bebas) supaya tidak ada
+  // pesanan dengan versi yang tidak ada. Fabric/Forge memakai daftar rilis Mojang.
+  useEffect(() => {
+    const software = loader === "paper" || loader === "purpur" || loader === "bedrock" ? loader : "vanilla";
+    let alive = true;
+    setVersions([]);
+    fetch(`/api/wings/versions?software=${software}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j: { versions?: string[] }) => {
+        if (!alive) return;
+        const v = Array.isArray(j.versions) ? j.versions : [];
+        setVersions(v);
+        setMcver((cur) => (v.includes(cur) ? cur : (v[0] ?? "")));
+      })
+      .catch(() => {
+        if (alive) setVersions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [loader]);
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -94,6 +118,19 @@ export default function BillingPanel() {
       </div>
       {err && <div className="banner bad">{err}</div>}
       {msg && <div className="banner ok">{msg}</div>}
+
+      <div className="tabs" role="tablist" style={{ marginBottom: 12 }}>
+        {([
+          ["langganan", "Langganan"],
+          ["saldo", "Isi saldo"],
+          ["mutasi", "Mutasi saldo"],
+          ["riwayat", "Riwayat pesanan"],
+        ] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
 
       {isAdmin && (
         <>
@@ -131,14 +168,18 @@ export default function BillingPanel() {
         </>
       )}
 
-      <div className="panel">
+      <div className="panel" hidden={tab !== "langganan"}>
         <div className="ph"><h2>Langganan saya</h2><span className="mut">masa aktif 30 hari</span></div>
         {me.subscriptions.length === 0 && <div className="pad mut">Belum ada langganan. Pesan paket di bawah.</div>}
         {me.subscriptions.map((s) => (
           <div key={s.server_uuid} className="row">
             <div>
-              <Link href={`/servers/${s.server_uuid}`}>{s.server_uuid.slice(0, 8)}…</Link> · paket {s.plan_id}
-              <div className="mut">s/d {tgl(s.period_end)} · {rp(s.price_idr)}/bulan {s.status === "grace" && s.grace_end ? `· grace s/d ${tgl(s.grace_end)}` : ""}</div>
+              <Link href={`/servers/${s.server_uuid}`}>{s.server_name ?? `${s.server_uuid.slice(0, 8)}…`}</Link>
+              {s.plan_id ? ` · paket ${s.plan_id}` : ""}
+              <div className="mut">
+                {s.period_end ? `s/d ${tgl(s.period_end)} · ` : ""}{s.price_idr ? `${rp(s.price_idr)}/bulan` : "belum ditagih"}
+                {s.status === "grace" && s.grace_end ? ` · grace s/d ${tgl(s.grace_end)}` : ""}
+              </div>
             </div>
             <div className="btns">
               <span className={statusChip(s.status)}>{s.status}</span>
@@ -148,8 +189,8 @@ export default function BillingPanel() {
         ))}
       </div>
 
-      <div className="panel">
-        <div className="ph"><h2>Sewa server baru</h2><span className="mut">dibuat admin setelah disetujui</span></div>
+      <div className="panel" hidden={tab !== "langganan"}>
+        <div className="ph"><h2>Sewa server baru</h2></div>
         <div className="mod-grid">
           {me.plans.map((p) => (
             <div key={p.id} className={`mod-card${plan === p.id ? " on" : ""}`} onClick={() => setPlan(p.id)}>
@@ -165,7 +206,7 @@ export default function BillingPanel() {
         </div>
         <div className="node-form">
           <label className="field"><span>Nama server</span>
-            <input value={srvName} onChange={(e) => setSrvName(e.target.value)} placeholder="smp-farrel" maxLength={40} />
+            <input value={srvName} onChange={(e) => setSrvName(e.target.value)} placeholder="nama servermu" maxLength={40} />
           </label>
           <label className="field"><span>Jenis</span>
             <select value={loader} onChange={(e) => setLoader(e.target.value)}>
@@ -178,7 +219,12 @@ export default function BillingPanel() {
             </select>
           </label>
           <label className="field"><span>Versi MC</span>
-            <input value={mcver} onChange={(e) => setMcver(e.target.value)} placeholder="1.21.4" />
+            <select value={mcver} onChange={(e) => setMcver(e.target.value)} disabled={versions.length === 0}>
+              {versions.length === 0 ? <option value="">memuat…</option> : null}
+              {versions.map((v) => (
+                <option key={v} value={v}>{v}</option>
+              ))}
+            </select>
           </label>
           <div className="btns">
             <button className="btn p" disabled={busy || !plan || srvName.trim().length < 3}
@@ -190,7 +236,7 @@ export default function BillingPanel() {
         </div>
       </div>
 
-      <div className="panel">
+      <div className="panel" hidden={tab !== "saldo"}>
         <div className="ph"><h2>Isi saldo</h2><span className="mut">transfer manual, lalu admin menyetujui</span></div>
         <div className="node-form">
           <label className="field"><span>Nominal (Rp)</span>
@@ -218,7 +264,7 @@ export default function BillingPanel() {
         )}
       </div>
 
-      <div className="panel">
+      <div className="panel" hidden={tab !== "mutasi"}>
         <div className="ph"><h2>Mutasi saldo</h2><span className="mut">50 terakhir</span></div>
         {me.ledger.length === 0 && <div className="pad mut">Belum ada mutasi.</div>}
         <div className="list">
@@ -231,21 +277,20 @@ export default function BillingPanel() {
         </div>
       </div>
 
-      {me.orders.length > 0 && (
-        <div className="panel">
-          <div className="ph"><h2>Riwayat pesanan</h2></div>
-          <div className="list">
-            {me.orders.map((o) => (
-              <div key={o.id} className="row">
-                <div><b>{o.server_name}</b> <span className="mut">{o.plan} · {o.loader} {o.mc_version}</span>
-                  <div className="mut">{tgl(o.created_at)}{o.error ? ` · ${o.error}` : ""}</div>
-                </div>
-                <span className={statusChip(o.status === "active" ? "active" : o.status === "pending" ? "" : "suspended")}>{o.status}</span>
+      <div className="panel" hidden={tab !== "riwayat"}>
+        <div className="ph"><h2>Riwayat pesanan</h2></div>
+        {me.orders.length === 0 ? <div className="pad mut">Belum ada pesanan.</div> : null}
+        <div className="list">
+          {me.orders.map((o) => (
+            <div key={o.id} className="row">
+              <div><b>{o.server_name}</b> <span className="mut">{o.plan} · {o.loader} {o.mc_version}</span>
+                <div className="mut">{tgl(o.created_at)}{o.error ? ` · ${o.error}` : ""}</div>
               </div>
-            ))}
-          </div>
+              <span className={statusChip(o.status === "active" ? "active" : o.status === "pending" ? "" : "suspended")}>{o.status}</span>
+            </div>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Panel admin ops: harga & saldo klien. Di bawah panel yang klien butuhkan,
           dan tetap di dalam gate isAdmin — kalau tidak, klien melihat harga modal. */}
@@ -297,8 +342,8 @@ export default function BillingPanel() {
           <div className="list">
             {(adm?.subscriptions ?? []).map((s) => (
               <div key={s.server_uuid} className="row">
-                <div><Link href={`/servers/${s.server_uuid}`}>{s.server_uuid.slice(0, 8)}…</Link> · {nameOf(s.user_id)} · {s.plan_id}
-                  <div className="mut">s/d {tgl(s.period_end)} · {rp(s.price_idr)}</div>
+                <div><Link href={`/servers/${s.server_uuid}`}>{s.server_name ?? `${s.server_uuid.slice(0, 8)}…`}</Link> · {nameOf(s.user_id ?? 0)} · {s.plan_id ?? "—"}
+                  <div className="mut">{s.period_end ? `s/d ${tgl(s.period_end)}` : "belum ditagih"} · {rp(s.price_idr)}</div>
                 </div>
                 <span className={statusChip(s.status)}>{s.status}</span>
               </div>

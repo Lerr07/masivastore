@@ -3,7 +3,7 @@
 // Mods / Plugins via Modrinth. Panel mengunduh jar lalu menulisnya ke
 // plugins/ atau mods/ di volume server (loader & versi MC ditebak dari egg).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 
 type Target =
@@ -35,16 +35,37 @@ function human(n: number): string {
   return String(n);
 }
 
-export function ModsPanel({ uuid }: { uuid: string }) {
+/** Logo proyek Modrinth; inisial sebagai cadangan bila kosong/gagal dimuat. */
+function Logo({ hit }: { hit: Hit }) {
+  const [bad, setBad] = useState(false);
+  if (!hit.icon_url || bad) return <span className="fm-ico">{hit.title.slice(0, 1).toUpperCase()}</span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- ikon dari CDN Modrinth
+    <img
+      src={`/api/img?u=${encodeURIComponent(hit.icon_url)}`}
+      alt=""
+      width={28}
+      height={28}
+      loading="lazy"
+      onError={() => setBad(true)}
+      style={{ borderRadius: 6, objectFit: "cover", flex: "0 0 auto" }}
+    />
+  );
+}
+
+export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod" | null }) {
   const { show } = useToast();
   const [target, setTarget] = useState<Target | null>(null);
   const [files, setFiles] = useState<InstalledFile[]>([]);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Hit[] | null>(null);
+  const [popular, setPopular] = useState<Hit[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // null = belum dicek; array = hasil cek (kosong berarti tak ada jar di Modrinth).
   const [updates, setUpdates] = useState<UpdateInfo[] | null>(null);
+  // Nomor urut pencarian: hasil lama yang datang terlambat dibuang.
+  const seq = useRef(0);
 
   const loadInstalled = useCallback(async () => {
     try {
@@ -53,6 +74,14 @@ export function ModsPanel({ uuid }: { uuid: string }) {
       );
       setTarget(r.target);
       setFiles(r.installed);
+      if (!r.target.ok) return;
+      const t = r.target;
+      const p = await api<{ hits: Hit[] }>(
+        `/api/wings/mods?uuid=${encodeURIComponent(uuid)}&op=popular&kind=${t.kind}` +
+          (t.loader ? `&loader=${encodeURIComponent(t.loader)}` : "") +
+          (t.mc ? `&mc=${encodeURIComponent(t.mc)}` : ""),
+      ).catch(() => ({ hits: [] as Hit[] }));
+      setPopular(p.hits);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -62,21 +91,29 @@ export function ModsPanel({ uuid }: { uuid: string }) {
     void loadInstalled();
   }, [loadInstalled]);
 
-  const doSearch = async () => {
-    if (!q.trim()) return;
-    setBusy("search");
-    setError(null);
-    try {
-      const r = await api<{ hits: Hit[] }>(
-        `/api/wings/mods?uuid=${encodeURIComponent(uuid)}&q=${encodeURIComponent(q.trim())}`,
-      );
-      setHits(r.hits);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
+  // Live search: debounce 300 ms, tanpa tombol Cari.
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setHits(null);
+      return;
     }
-  };
+    const id = ++seq.current;
+    setBusy("search");
+    const t = setTimeout(async () => {
+      try {
+        const r = await api<{ hits: Hit[] }>(
+          `/api/wings/mods?uuid=${encodeURIComponent(uuid)}&q=${encodeURIComponent(term)}`,
+        );
+        if (id === seq.current) setHits(r.hits);
+      } catch (e) {
+        if (id === seq.current) setError((e as Error).message);
+      } finally {
+        if (id === seq.current) setBusy(null);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, uuid]);
 
   const install = async (slug: string) => {
     setBusy(slug);
@@ -159,15 +196,16 @@ export function ModsPanel({ uuid }: { uuid: string }) {
       <div className="fm-bar">
         <input
           className="search"
-          placeholder={target.kind === "plugin" ? "cari plugin…" : "cari mod…"}
+          placeholder={target.kind === "plugin" ? "cari plugin… (min 2 huruf)" : "cari mod… (min 2 huruf)"}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && void doSearch()}
         />
-        <button type="button" className="p" disabled={busy === "search"} onClick={() => void doSearch()}>
-          {busy === "search" ? "mencari…" : "Cari"}
-        </button>
-        <span className="mut mono" style={{ fontSize: 11.5 }}>
+        {busy === "search" ? (
+          <span className="mut" style={{ fontSize: 12 }}>
+            mencari…
+          </span>
+        ) : null}
+        <span className="mut mono" style={{ fontSize: 11.5, marginLeft: "auto" }}>
           {target.loader ?? "loader?"}
           {target.mc ? ` · MC ${target.mc}` : ""} → {target.dir}/
         </span>
@@ -185,7 +223,7 @@ export function ModsPanel({ uuid }: { uuid: string }) {
           {hits.map((h) => (
             <div key={h.slug} className="row">
               <span className="fm-name">
-                <span className="fm-ico">{target.kind === "plugin" ? "▣" : "◆"}</span>
+                <Logo hit={h} />
                 <span>
                   <b>{h.title}</b>
                   <br />
@@ -205,6 +243,39 @@ export function ModsPanel({ uuid }: { uuid: string }) {
             </div>
           ))}
         </div>
+      ) : null}
+
+      {hits === null && popular.length > 0 ? (
+        <>
+          <div className="ph2" style={{ padding: "12px 16px 0" }}>
+            <h2>Sering dipakai</h2>
+            <span className="s">populer di Modrinth</span>
+          </div>
+          <div className="list">
+            {popular.map((h) => (
+              <div key={`pop-${h.slug}`} className="row">
+                <span className="fm-name">
+                  <Logo hit={h} />
+                  <span>
+                    <b>{h.title}</b>
+                    <br />
+                    <span className="mut" style={{ fontSize: 12 }}>
+                      {h.description.slice(0, 110)}
+                    </span>
+                  </span>
+                </span>
+                <span className="mut mono" style={{ marginLeft: "auto", fontSize: 12 }}>
+                  {human(h.downloads)}
+                </span>
+                <div className="btns">
+                  <button type="button" className="p" disabled={busy === h.slug} onClick={() => void install(h.slug)}>
+                    {busy === h.slug ? "memasang…" : "Pasang"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       ) : null}
 
       <div className="ph2" style={{ padding: "12px 16px 0" }}>

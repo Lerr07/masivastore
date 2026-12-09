@@ -137,7 +137,7 @@ export default function ServersPage() {
             message={
               isAdmin
                 ? "Buat server pertama dari egg di formulir bawah."
-                : "Pilih paket di halaman Billing — admin akan membuatkannya setelah disetujui."
+                : "Pesan paket di halaman Billing untuk memulai."
             }
           />
         ) : (
@@ -177,20 +177,15 @@ export default function ServersPage() {
         )}
       </Panel>
 
-      <Panel
-        title={isAdmin ? "Buat server baru" : "Butuh server baru?"}
-        sub={isAdmin ? "dari egg Pterodactyl" : "lewat langganan"}
-      >
-        {!isAdmin ? (
-          <p className="pad mut">
-            Menambah server adalah wewenang admin. Pilih paket di{" "}
-            <Link href="/billing">Billing</Link> — admin akan membuatkannya setelah disetujui.
-          </p>
-        ) : eggs.length === 0 ? (
-          <p className="pad mut">
-            Belum ada egg. Impor egg JSON dulu di halaman <Link href="/eggs">Eggs</Link>.
-          </p>
-        ) : (
+      {/* Form buat server = admin saja; klien memesan lewat Billing. Panel ini
+          disembunyikan untuk klien, bukan cuma dijelaskan dengan teks. */}
+      {isAdmin ? (
+        <Panel title="Buat server baru" sub="dari egg Pterodactyl">
+          {eggs.length === 0 ? (
+            <p className="pad mut">
+              Belum ada egg. Impor egg JSON dulu di halaman <Link href="/eggs">Eggs</Link>.
+            </p>
+          ) : (
           <div className="pad">
             <div className="node-form" style={{ display: "grid", gap: 12, maxWidth: 560 }}>
               <label>
@@ -241,8 +236,9 @@ export default function ServersPage() {
               </div>
             </div>
           </div>
-        )}
-      </Panel>
+          )}
+        </Panel>
+      ) : null}
     </>
   );
 }

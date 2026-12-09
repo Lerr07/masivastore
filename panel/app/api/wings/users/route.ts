@@ -34,10 +34,15 @@ export async function GET(req: NextRequest) {
   if (!s) return err("server tidak ada", 404);
   return NextResponse.json({
     grants: dbServerGrants(uuid!),
-    // Kandidat: member + owner lain. Admin boleh menambah siapa saja.
+    // Kandidat: admin melihat semua akun; pemilik server hanya akun member
+    // (tak ada gunanya membagikan akses ke admin lain — mereka sudah bisa semua).
     candidates: isOwner(me)
       ? dbListUsers().map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role }))
-      : [],
+      : s && s.owner_id === me.uid
+        ? dbListUsers()
+            .filter((u) => u.role !== "owner" && u.id !== me.uid)
+            .map((u) => ({ id: u.id, username: u.username, name: u.name, role: u.role }))
+        : [],
   });
 }
 

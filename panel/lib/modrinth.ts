@@ -7,6 +7,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { WingsServer } from "./wings";
+import { loaderOf } from "./mcKind";
 
 const API = "https://api.modrinth.com/v2";
 const UA = "masivastore-panel/2.0 (self-hosted panel)";
@@ -19,33 +20,18 @@ export type ModsTarget =
 
 /** Tebak folder + loader dari nama egg/image. Bedrock/vanilla → tidak didukung. */
 export function modsTarget(srv: WingsServer): ModsTarget {
-  const hay = `${srv.egg.name} ${srv.name} ${srv.image}`.toLowerCase();
+  const hay = `${srv.egg.name} ${srv.name} ${srv.image} ${srv.env?.MC_VERSION ?? ""}`;
   const env = srv.env ?? {};
   const mc =
     env.MC_VERSION ?? env.SERVER_VERSION ?? env.MINECRAFT_VERSION ?? env.VERSION ?? null;
 
-  if (hay.includes("bedrock")) {
-    return { ok: false, reason: "Server Bedrock tidak memakai jar — mod/plugin Java tidak berlaku." };
+  const hit = loaderOf(hay);
+  if (!hit) {
+    return hay.toLowerCase().includes("bedrock")
+      ? { ok: false, reason: "Server Bedrock tidak memakai jar — mod/plugin Java tidak berlaku." }
+      : { ok: false, reason: "Jenis server tidak mendukung mod/plugin Java (Vanilla/generik)." };
   }
-  if (hay.includes("vanilla")) {
-    return { ok: false, reason: "Server Vanilla tidak bisa memuat plugin/mod. Pakai egg Paper atau Fabric." };
-  }
-  const loaders: Array<[string, ModKind, string]> = [
-    ["purpur", "plugin", "purpur"],
-    ["paper", "plugin", "paper"],
-    ["spigot", "plugin", "spigot"],
-    ["bukkit", "plugin", "bukkit"],
-    ["velocity", "plugin", "velocity"],
-    ["bungeecord", "plugin", "bungeecord"],
-    ["neoforge", "mod", "neoforge"],
-    ["forge", "mod", "forge"],
-    ["fabric", "mod", "fabric"],
-    ["quilt", "mod", "quilt"],
-  ];
-  for (const [needle, kind, loader] of loaders) {
-    if (hay.includes(needle)) return { ok: true, kind, dir: kind === "plugin" ? "plugins" : "mods", loader, mc };
-  }
-  return { ok: false, reason: "Jenis server tidak dikenali dari egg-nya — pilih loader manual di pencarian." };
+  return { ok: true, kind: hit.kind, dir: hit.dir, loader: hit.loader, mc };
 }
 
 export type SearchHit = {
@@ -88,7 +74,31 @@ export async function search(opts: {
   }));
 }
 
+/** Katalog rekomendasi: proyek terpopuler (index downloads) untuk loader+versi server. */
+export async function popular(opts: { kind: ModKind; loader?: string | null; mc?: string | null; limit?: number }): Promise<SearchHit[]> {
+  const facets: string[][] = [[`project_type:${opts.kind}`]];
+  if (opts.loader) facets.push([`categories:${opts.loader}`]);
+  if (opts.mc) facets.push([`versions:${opts.mc}`]);
+  const url = new URL(`${API}/search`);
+  url.searchParams.set("limit", String(Math.min(12, opts.limit ?? 6)));
+  url.searchParams.set("index", "downloads");
+  url.searchParams.set("facets", JSON.stringify(facets));
+  const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Modrinth search ${res.status}`);
+  const j = (await res.json()) as { hits?: Array<Record<string, unknown>> };
+  return (j.hits ?? []).map((h) => ({
+    slug: String(h.slug ?? ""),
+    title: String(h.title ?? h.slug ?? ""),
+    description: String(h.description ?? ""),
+    icon_url: typeof h.icon_url === "string" ? h.icon_url : null,
+    downloads: Number(h.downloads ?? 0),
+    author: String(h.author ?? ""),
+    project_type: String(h.project_type ?? ""),
+  }));
+}
+
 type VersionFile = { url: string; filename: string; size: number; primary?: boolean };
+
 type Version = {
   id: string;
   name: string;

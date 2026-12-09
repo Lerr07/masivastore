@@ -13,7 +13,7 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbFindWingsServer } from "@/lib/wings-db";
 import { canAccess } from "@/lib/access";
-import { checkUpdates, downloadTo, installed, modsTarget, pickVersion, search, type ModKind } from "@/lib/modrinth";
+import { checkUpdates, downloadTo, installed, modsTarget, pickVersion, popular, search, type ModKind } from "@/lib/modrinth";
 import { safeJoin, volumeDir, withWritable } from "@/lib/volume";
 
 export const runtime = "nodejs";
@@ -33,6 +33,18 @@ export async function GET(req: NextRequest) {
 
   const target = modsTarget(srv);
   const q = url.searchParams.get("q");
+
+  // ?op=popular — rekomendasi untuk kartu "sering dipakai", hanya sekali per tab.
+  if (url.searchParams.get("op") === "popular") {
+    const kind = (url.searchParams.get("kind") as ModKind | null) ?? (target.ok ? target.kind : "plugin");
+    const loader = url.searchParams.get("loader") ?? (target.ok ? target.loader : null);
+    const mc = url.searchParams.get("mc") ?? (target.ok ? target.mc : null);
+    try {
+      return NextResponse.json({ hits: await popular({ kind, loader, mc }) });
+    } catch (e) {
+      return err((e as Error).message, 502);
+    }
+  }
 
   // ?op=updates — cek versi terbaru semua jar (mahal: 1–2 request Modrinth per
   // berkas), jadi hanya saat diminta, bukan otomatis tiap buka tab.

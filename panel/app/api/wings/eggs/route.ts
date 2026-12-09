@@ -13,16 +13,16 @@ export async function GET() {
   const me = await requireUser();
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   return NextResponse.json(
-      dbListEggs().map((e) => ({
-        id: e.id,
-        uuid: e.uuid,
-        name: e.name,
-        images: e.json.docker_images ?? {},
-        startup: e.json.startup ?? null,
-        description: e.json.description ?? null,
-        variables: Array.isArray(e.json.variables) ? e.json.variables.length : 0,
-      })),
-    );
+    dbListEggs().map((e) => ({
+      id: e.id,
+      uuid: e.uuid,
+      name: e.name,
+      images: e.json.docker_images ?? {},
+      startup: e.json.startup ?? null,
+      description: e.json.description ?? null,
+      variables: Array.isArray(e.json.variables) ? e.json.variables.length : 0,
+    })),
+  );
 }
 
 export async function POST(req: NextRequest) {

@@ -10,6 +10,8 @@ import { WingsConsole } from "./WingsConsole";
 import { FileManager } from "./FileManager";
 import { BackupPanel } from "./BackupPanel";
 import { ModsPanel } from "./ModsPanel";
+import { PropertyPanel } from "./PropertyPanel";
+import { VersionPanel } from "./VersionPanel";
 import { SchedulesPanel } from "./SchedulesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { UsersPanel } from "./UsersPanel";
@@ -31,11 +33,16 @@ type Srv = {
   domain: string | null;
   owner_id: number | null;
   can_manage: boolean;
+  can_write: boolean;
   env: Record<string, string>;
   status: string | null;
+  kind: "plugin" | "mod" | null;
+  software: string;
+  mc_version: string;
 };
 
-const TABS = ["Konsol", "Files", "Backup", "Mods", "Jadwal", "Activity", "Users", "Startup", "Bahaya"] as const;
+const TABS = ["Konsol", "Files", "Backup", "Mods", "Setting", "Versi", "Jadwal", "Activity", "Users", "Startup", "Bahaya"] as const;
+type Tab = (typeof TABS)[number];
 const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -114,21 +121,6 @@ export function ServerDetail({ uuid }: { uuid: string }) {
     }
   };
 
-  const rename = async () => {
-    const next = prompt("Nama baru server:", srv?.name ?? "");
-    if (!next || next.trim() === srv?.name) return;
-    setBusy(true);
-    try {
-      await api("/api/wings/server", { method: "PATCH", body: JSON.stringify({ uuid, name: next.trim() }) });
-      show("nama server diubah");
-      void load();
-    } catch (e) {
-      show((e as Error).message, "err");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const remove = async () => {    if (!confirm(`Hapus server ${srv?.name}? Container & volume ikut terhapus.`)) return;
     setBusy(true);
     try {
@@ -153,6 +145,10 @@ export function ServerDetail({ uuid }: { uuid: string }) {
 
   const images = Object.values(srv.egg.docker_images ?? {});
   const vars = srv.egg.variables ?? [];
+  const canShare = srv.can_write;
+  const tabs = TABS.filter(
+    (t) => (srv.kind !== null || t !== "Mods") && (srv.can_manage || !ADMIN_TABS.has(t)),
+  );
 
   return (
     <>
@@ -168,9 +164,6 @@ export function ServerDetail({ uuid }: { uuid: string }) {
           </p>
         </div>
         <div className="act btns">
-          <button type="button" disabled={busy} onClick={() => void rename()}>
-            Rename
-          </button>
           <button type="button" disabled={busy} onClick={() => void power("start")}>
             Start
           </button>
@@ -187,7 +180,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       </div>
 
       <div className="tabs" role="tablist" style={{ marginBottom: 12 }}>
-        {TABS.filter((t) => srv.can_manage || !ADMIN_TABS.has(t)).map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             type="button"
@@ -196,7 +189,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
             className={tab === t ? "on" : ""}
             onClick={() => setTab(t)}
           >
-            {t}
+            {t === "Mods" ? (srv.kind === "plugin" ? "Plugins" : "Mods") : t}
           </button>
         ))}
       </div>
@@ -215,7 +208,19 @@ export function ServerDetail({ uuid }: { uuid: string }) {
 
       {tab === "Mods" ? (
         <div className="panel">
-          <ModsPanel uuid={uuid} />
+          <ModsPanel uuid={uuid} kind={srv.kind} />
+        </div>
+      ) : null}
+
+      {tab === "Setting" ? (
+        <div className="panel">
+          <PropertyPanel uuid={uuid} canWrite={canShare} />
+        </div>
+      ) : null}
+
+      {tab === "Versi" ? (
+        <div className="panel">
+          <VersionPanel uuid={uuid} software={srv.software} current={srv.mc_version} />
         </div>
       ) : null}
 
@@ -233,8 +238,8 @@ export function ServerDetail({ uuid }: { uuid: string }) {
 
       {tab === "Users" ? (
         <div className="panel">
-          {/* Hanya admin atau pemilik server yang boleh membagikan akses. */}
-          <UsersPanel uuid={uuid} canShare={srv.can_manage} />
+          {/* Sub-user + ganti nama server: keduanya wewenang pemilik server. */}
+          <UsersPanel uuid={uuid} canShare={canShare} currentName={srv.name} />
         </div>
       ) : null}
 

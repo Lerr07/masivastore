@@ -8,23 +8,57 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbFindWingsServer, dbUpdateWingsServer } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
-import { wingsSyncServer } from "@/lib/wings-client";
+import { wingsReinstallServer, wingsSyncServer } from "@/lib/wings-client";
+import { loaderOf, softwareOf } from "@/lib/mcKind";
+import { listVersions } from "@/lib/mcVersions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const err = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 
+/** Kunci env yang menyimpan versi MC di egg (Paper: MINECRAFT_VERSION, Bedrock: BEDROCK_VERSION). */
+function versionKeyOf(env: Record<string, string>): string {
+  for (const k of ["MC_VERSION", "MINECRAFT_VERSION", "SERVER_VERSION", "BEDROCK_VERSION", "VERSION"]) {
+    if (k in env) return k;
+  }
+  return "MINECRAFT_VERSION";
+}
+
 export async function GET(req: NextRequest) {
   const me = await requireUser();
   if (!me) return err("belum masuk", 401);
-  const uuid = new URL(req.url).searchParams.get("uuid");
+  const url = new URL(req.url);
+  const uuid = url.searchParams.get("uuid");
   if (!uuid) return err("uuid wajib");
   const srv = dbFindWingsServer(uuid);
   if (!srv) return err("server tidak ada", 404);
   if (!canAccess(me, srv)) return err("bukan server Anda", 403);
-  // can_manage = boleh ubah alokasi/startup/hapus (admin saja).
-  return NextResponse.json({ ...srv, can_manage: isOwner(me) });
+
+  // ?op=versions — daftar versi MC yang bisa dipasang untuk software egg ini.
+  if (url.searchParams.get("op") === "versions") {
+    const software = softwareOf(`${srv.egg.name} ${srv.image}`);
+    try {
+      return NextResponse.json({ software, versions: await listVersions(software) });
+    } catch (e) {
+      return err((e as Error).message, 502);
+    }
+  }
+
+  const hay = `${srv.egg.name} ${srv.name} ${srv.image}`;
+  const hit = loaderOf(hay);
+  const vKey = versionKeyOf(srv.env ?? {});
+  // can_manage = boleh ubah alokasi/startup/versi/hapus (admin saja).
+  return NextResponse.json({
+    ...srv,
+    kind: hit?.kind ?? null,
+    kind_dir: hit?.dir ?? null,
+    software: softwareOf(hay),
+    version_key: vKey,
+    mc_version: (srv.env ?? {})[vKey] ?? "",
+    can_manage: isOwner(me),
+    can_write: canWrite(me, srv),
+  });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -42,15 +76,20 @@ export async function PATCH(req: NextRequest) {
     startup?: string;
     env?: Record<string, string>;
     allocation_port?: number;
+    // Ganti versi MC: tulis env versi lalu jalankan reinstall egg.
+    mc_version?: string;
+    reinstall?: boolean;
   };
   if (!body.uuid) return err("uuid wajib");
   const srv = dbFindWingsServer(body.uuid);
   if (!srv) return err("server tidak ada", 404);
   if (!canAccess(me, srv)) return err("bukan server Anda", 403);
 
-  // Klien boleh mengganti nama & deskripsi server miliknya (rename di header).
-  // Semua kunci lain — image, RAM, port, startup, env — tetap admin saja.
-  const onlyMeta = Object.keys(body).every((k) => k === "uuid" || k === "name" || k === "description");
+  // Klien boleh mengganti nama & deskripsi server miliknya (rename di header),
+  // dan mengganti versi MC (tab Versi). Semua kunci lain — image, RAM, port,
+  // startup, env — tetap admin saja.
+  const mkeys = ["uuid", "name", "description", "mc_version", "reinstall"];
+  const onlyMeta = Object.keys(body).every((k) => mkeys.includes(k));
   if (!isOwner(me) && !(onlyMeta && canWrite(me, srv))) {
     return err("hanya owner — klien hanya bisa mengganti nama & deskripsi", 403);
   }
@@ -75,6 +114,13 @@ export async function PATCH(req: NextRequest) {
     if (p < 1 || p > 65535) return err("port harus 1–65535");
     patch.allocation_port = p;
   }
+  if (typeof body.mc_version === "string" && body.mc_version.trim()) {
+    const raw = body.mc_version.trim();
+    // Versi MC selalu angka bertitik (1.21.4, 1.21.100.20); tolak isian aneh
+    // karena nilai ini masuk ke command line container.
+    if (!/^\d+(\.\d+){1,3}$/.test(raw)) return err("versi MC tidak valid");
+    patch.env = { ...(patch.env ?? srv.env ?? {}), [versionKeyOf(srv.env ?? {})]: raw };
+  }
 
   dbUpdateWingsServer(body.uuid, patch);
   // Beritahu Wings config berubah (start berikutnya memakai nilai baru).
@@ -83,8 +129,20 @@ export async function PATCH(req: NextRequest) {
   } catch {
     /* Wings mungkin offline; baris panel tetap sumber kebenaran */
   }
-  audit(renaming ? "wings.server.rename" : "wings.server.update", body.uuid, "ok", patch);
-  return NextResponse.json({ ok: true });
+
+  // Ganti versi = install ulang jar. Dunia & plugin tidak disentuh script egg.
+  let reinstalling = false;
+  if (body.reinstall) {
+    try {
+      await wingsReinstallServer(body.uuid);
+      reinstalling = true;
+    } catch (e) {
+      audit("wings.server.reinstall", body.uuid, "gagal", { error: (e as Error).message });
+      return NextResponse.json({ ok: true, reinstalling: false, warning: `config tersimpan, reinstall gagal: ${(e as Error).message}` });
+    }
+  }
+  audit(renaming ? "wings.server.rename" : "wings.server.update", body.uuid, "ok", { ...patch, reinstalling });
+  return NextResponse.json({ ok: true, reinstalling });
 }
 
 function clamp(n: number, lo: number, hi: number) {

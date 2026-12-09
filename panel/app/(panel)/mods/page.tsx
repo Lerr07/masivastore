@@ -88,7 +88,7 @@ export default function ModsPage() {
           </Panel>
 
           <Panel title="Katalog Modrinth">
-            <ModsPanel uuid={row.uuid} />
+            <ModsPanel uuid={row.uuid} kind={null} />
           </Panel>
         </>
       )}

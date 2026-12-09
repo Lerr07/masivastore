@@ -72,6 +72,14 @@ export function wingsSyncServer(uuid: string) {
   return wingsFetch(`/api/servers/${uuid}/sync`, { method: "POST", body: "{}" });
 }
 
+/**
+ * Jalankan ulang install script egg (memakai env terbaru). Wings mengunduh jar
+ * versi baru tanpa menyentuh dunia/plugin; berlaku untuk ganti versi MC.
+ */
+export function wingsReinstallServer(uuid: string) {
+  return wingsFetch(`/api/servers/${uuid}/reinstall`, { method: "POST", body: "{}" });
+}
+
 export type WingsServerState = {
   state: string;
   is_running: boolean;

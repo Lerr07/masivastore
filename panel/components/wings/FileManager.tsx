@@ -40,6 +40,7 @@ export function FileManager({ uuid }: { uuid: string }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [content, setContent] = useState("");
+  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -110,7 +111,7 @@ export function FileManager({ uuid }: { uuid: string }) {
       const CH = 0x8000;
       for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
       const target = dir ? `${dir}/${file.name}` : file.name;
-      await api(`/api/wings/files`, {
+      await api("/api/wings/files", {
         method: "POST",
         body: JSON.stringify({ uuid, op: "upload", path: target, content: btoa(bin) }),
       });
@@ -143,6 +144,12 @@ export function FileManager({ uuid }: { uuid: string }) {
           })}
         </div>
         <span style={{ flex: 1 }} />
+        <input
+          className="search"
+          placeholder="cari di folder ini…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
         <button
           type="button"
           disabled={busy}
@@ -185,7 +192,9 @@ export function FileManager({ uuid }: { uuid: string }) {
               </button>
             </div>
           ) : null}
-          {items.map((f) => (
+          {items
+            .filter((f) => !q.trim() || f.name.toLowerCase().includes(q.trim().toLowerCase()))
+            .map((f) => (
             <div key={f.path} className="row">
               <span className="fm-name">
                 <span className="fm-ico">{f.directory ? "▸" : "·"}</span>
