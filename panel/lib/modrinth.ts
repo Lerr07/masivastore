@@ -1,0 +1,145 @@
+// Modrinth API (publik, tanpa token) + deteksi jenis server dari egg.
+//
+// Pencarian/pemasangan dilakukan PANEL, bukan agent: panel yang punya internet
+// dan panel yang memegang volume server, jadi jar bisa ditulis langsung ke
+// plugins/ atau mods/ tanpa perantara.
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { WingsServer } from "./wings";
+
+const API = "https://api.modrinth.com/v2";
+const UA = "masivastore-panel/2.0 (self-hosted panel)";
+
+export type ModKind = "plugin" | "mod";
+
+export type ModsTarget =
+  | { ok: true; kind: ModKind; dir: string; loader: string | null; mc: string | null }
+  | { ok: false; reason: string };
+
+/** Tebak folder + loader dari nama egg/image. Bedrock/vanilla → tidak didukung. */
+export function modsTarget(srv: WingsServer): ModsTarget {
+  const hay = `${srv.egg.name} ${srv.name} ${srv.image}`.toLowerCase();
+  const env = srv.env ?? {};
+  const mc =
+    env.MC_VERSION ?? env.SERVER_VERSION ?? env.MINECRAFT_VERSION ?? env.VERSION ?? null;
+
+  if (hay.includes("bedrock")) {
+    return { ok: false, reason: "Server Bedrock tidak memakai jar — mod/plugin Java tidak berlaku." };
+  }
+  if (hay.includes("vanilla")) {
+    return { ok: false, reason: "Server Vanilla tidak bisa memuat plugin/mod. Pakai egg Paper atau Fabric." };
+  }
+  const loaders: Array<[string, ModKind, string]> = [
+    ["purpur", "plugin", "purpur"],
+    ["paper", "plugin", "paper"],
+    ["spigot", "plugin", "spigot"],
+    ["bukkit", "plugin", "bukkit"],
+    ["velocity", "plugin", "velocity"],
+    ["bungeecord", "plugin", "bungeecord"],
+    ["neoforge", "mod", "neoforge"],
+    ["forge", "mod", "forge"],
+    ["fabric", "mod", "fabric"],
+    ["quilt", "mod", "quilt"],
+  ];
+  for (const [needle, kind, loader] of loaders) {
+    if (hay.includes(needle)) return { ok: true, kind, dir: kind === "plugin" ? "plugins" : "mods", loader, mc };
+  }
+  return { ok: false, reason: "Jenis server tidak dikenali dari egg-nya — pilih loader manual di pencarian." };
+}
+
+export type SearchHit = {
+  slug: string;
+  title: string;
+  description: string;
+  icon_url: string | null;
+  downloads: number;
+  author: string;
+  project_type: string;
+};
+
+export async function search(opts: {
+  q: string;
+  kind: ModKind;
+  loader?: string | null;
+  mc?: string | null;
+  limit?: number;
+}): Promise<SearchHit[]> {
+  const facets: string[][] = [[`project_type:${opts.kind}`]];
+  if (opts.loader) facets.push([`categories:${opts.loader}`]);
+  if (opts.mc) facets.push([`versions:${opts.mc}`]);
+  const url = new URL(`${API}/search`);
+  url.searchParams.set("query", opts.q);
+  url.searchParams.set("limit", String(Math.min(20, opts.limit ?? 12)));
+  url.searchParams.set("index", "relevance");
+  url.searchParams.set("facets", JSON.stringify(facets));
+
+  const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Modrinth search ${res.status}`);
+  const j = (await res.json()) as { hits?: Array<Record<string, unknown>> };
+  return (j.hits ?? []).map((h) => ({
+    slug: String(h.slug ?? ""),
+    title: String(h.title ?? h.slug ?? ""),
+    description: String(h.description ?? ""),
+    icon_url: typeof h.icon_url === "string" ? h.icon_url : null,
+    downloads: Number(h.downloads ?? 0),
+    author: String(h.author ?? ""),
+    project_type: String(h.project_type ?? ""),
+  }));
+}
+
+type VersionFile = { url: string; filename: string; size: number; primary?: boolean };
+type Version = {
+  id: string;
+  name: string;
+  version_number: string;
+  version_type: string;
+  game_versions: string[];
+  loaders: string[];
+  files: VersionFile[];
+};
+
+/** Versi terbaru yang cocok dengan loader + versi MC. */
+export async function pickVersion(slug: string, loader?: string | null, mc?: string | null): Promise<Version> {
+  const url = new URL(`${API}/project/${encodeURIComponent(slug)}/version`);
+  if (loader) url.searchParams.set("loaders", JSON.stringify([loader]));
+  if (mc) url.searchParams.set("game_versions", JSON.stringify([mc]));
+  const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Modrinth version ${res.status}`);
+  const list = (await res.json()) as Version[];
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error(`tidak ada versi ${slug} untuk ${loader ?? "loader apa pun"}${mc ? ` / MC ${mc}` : ""}`);
+  }
+  const preferred = list.find((v) => v.version_type === "release") ?? list[0];
+  return preferred;
+}
+
+/** Unduh file utama versi ke folder tujuan; kembalikan nama file. */
+export async function downloadTo(version: Version, dir: string): Promise<{ file: string; bytes: number }> {
+  const file = version.files.find((f) => f.primary) ?? version.files[0];
+  if (!file) throw new Error("versi tidak punya file");
+  if (!/\.(jar|zip)$/i.test(file.filename)) throw new Error(`berkas bukan jar/zip: ${file.filename}`);
+  if (file.size > 80 * 1024 * 1024) throw new Error("berkas > 80 MB");
+
+  const res = await fetch(file.url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) throw new Error(`unduh gagal ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  await fs.mkdir(dir, { recursive: true });
+  const dest = path.join(dir, path.basename(file.filename));
+  await fs.writeFile(dest, buf);
+  return { file: path.basename(file.filename), bytes: buf.length };
+}
+
+export type InstalledFile = { name: string; bytes: number; modified: string };
+
+export async function installed(dir: string): Promise<InstalledFile[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const out: InstalledFile[] = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    if (!/\.(jar|zip)$/i.test(e.name)) continue;
+    const st = await fs.stat(path.join(dir, e.name)).catch(() => null);
+    out.push({ name: e.name, bytes: st?.size ?? 0, modified: st?.mtime.toISOString() ?? "" });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}

@@ -1,3 +1,6 @@
+/* ponytail: .btn pada <button> tidak terdefinisi di globals VPS (hanya a.btn).
+   Tambahkan aturan button.btn.p di blok billing — atau ubah BillingPanel pakai className p/ghost.
+   .field/.row/.banner.ok/.mod-card.on ditambah agar panel tidak unstyled; hapus bila komponen diganti. */
 /* Token & base — satu-satunya sumber warna/ukuran.
    Diport dari index.html (:root / body.dark) dan DESIGN.md, tidak ada nilai baru. */
 :root {
@@ -231,10 +234,7 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
 }
 
 .sumline { margin: 0 0 8px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mut); }
-/* Tiga keadaan, tiga warna (DESIGN.md Word-Paired Status): sebagian mati = amber
-   (butuh perhatian), semua mati = merah (gangguan), semua hidup = netral. */
-.sumline.warn { color: var(--warn); font-weight: 600; }
-.sumline.bad { color: var(--bad); font-weight: 600; }
+.sumline.warn { color: var(--bad); font-weight: 600; }
 
 /* ---------- summary strip ---------- */
 /* Empat KPI berbagi sisa ruang; sparkline mendapat porsi proporsional (bukan
@@ -252,7 +252,6 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
 }
 .stat b i { font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--mut); margin-left: 2px; }
 .stat .up { color: var(--ok); }
-.stat .warn { color: var(--warn); }
 .stat .down { color: var(--bad); }
 .spark {
   border-right: 0 !important; padding: 10px 14px;
@@ -287,10 +286,9 @@ table.ct td, table.ct th { overflow: hidden; text-overflow: ellipsis; }
 }
 th {
   font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
-  text-transform: uppercase; color: var(--mut); padding: 7px 16px; text-align: left;
+  text-transform: uppercase; color: var(--mut); padding: 7px 16px;
   border-bottom: 1px solid var(--line); background: var(--panel-2); white-space: nowrap;
 }
-th.num { text-align: right; }
 td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .srv-name { font-weight: 650; letter-spacing: -0.01em; }
 tbody tr:last-child td { border-bottom: 0; }
@@ -315,11 +313,19 @@ button.ghost:hover { background: var(--panel-2); color: var(--ink); }
 button.ghost.d { color: var(--bad); }
 button.ghost.d:hover { background: var(--bad-soft); color: var(--bad); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* `.btn` di <button> hanya perlu aturan ikon: bentuk/tombol dasar sudah diwarisi
+   dari `button` di atas (299). Tanpa aturan svg, ikon mewarisi tinggi baris.
+   `.btn.p` / `.btn.ghost` menang secara spesifisitas, jadi hierarki tetap utuh. */
+button.btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; flex: 0 0 auto; }
 a.btn {
-  display: inline-block; font-size: 12.5px; color: var(--ink); background: var(--panel);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 6px 11px;
   text-decoration: none; transition: background 0.15s, border-color 0.15s;
 }
+/* .btn tanpa aturan svg: ikon mewarisi tinggi baris → 73px, tombol jadi kartu
+   dan mengalahkan H1 di dashboard. 14px sejajar dengan .iconbtn. */
+a.btn svg, button.btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; flex: 0 0 auto; }
 a.btn:hover { background: var(--panel-2); border-color: var(--mut); text-decoration: none; }
 /* .ghost hanya didefinisikan untuk <button>; tanpa ini <a class="btn ghost">
    tampil berbingkai dan satu baris aksi jadi campur affordance. */
@@ -343,8 +349,8 @@ input::placeholder { color: var(--mut); opacity: 1; }
   color: var(--ink-2); white-space: nowrap;
 }
 .chip.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
-.chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
 .chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
 .chip.p { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
 
 /* ---------- status: warna selalu + kata ---------- */
@@ -362,7 +368,7 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .meter.warn i { background-color: var(--warn); }
 .meter.bad i { background-color: var(--bad); }
 .meter i { background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 10px); }
-.ram { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-end; }
+.ram { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ram .meter { flex: 1 1 88px; min-width: 64px; }
 .ram span {
   font-size: 11.5px; color: var(--mut); font-variant-numeric: tabular-nums;
@@ -607,6 +613,16 @@ input::placeholder { color: var(--mut); opacity: 1; }
 
 /* ---------- tab detail: pemain, backup, resource, versi ---------- */
 .btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* Tautan aksi di baris (.btns) kadang tak berkelas .btn. Tanpa aturan ini svg
+   tanpa width/height mewarisi tinggi baris → ikon 40px, baris jadi 65px, teks
+   "Konsol" pecah 3 baris. Samakan ukurannya dengan tombol di sebelahnya. */
+.btns svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; flex: 0 0 auto; }
+.btns > a:not(.btn) {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; color: var(--ink); text-decoration: none;
+  padding: 6px 6px; border-radius: var(--r-sm); white-space: nowrap;
+}
+.btns > a:not(.btn):hover { background: var(--panel-2); color: var(--ink); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .list { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
 .list li {
@@ -1063,6 +1079,14 @@ textarea.editor {
 }
 
 
+/* ---------- ponsel sangat sempit (≤350px) ----------
+   Brand + 4 ikon aksi + tombol menu butuh ~339px, jadi bar atas pecah jadi dua
+   baris di iPhone SE / Android kecil. Buang wordmark, sisakan logo: nama produk
+   sudah ada di judul halaman dan tab browser. */
+@media (max-width: 350px) {
+  .side .brand > div:not(.logo) { display: none; }
+}
+
 /* ---------- billing (/billing): ringkasan + form + mutasi ---------- */
 /* Satu strip ringkasan di atas form: tiga angka yang menjawab "berapa saldo saya,
    berapa yang belum terverifikasi, paket termurah berapa" tanpa scroll. */
@@ -1115,4 +1139,41 @@ textarea.editor {
    sudah ada di judul halaman dan tab browser. */
 @media (max-width: 350px) {
   .side .brand > div:not(.logo) { display: none; }
+}
+
+/* ---------- billing komponen: primitif yang dipakai BillingPanel (VPS) ---------- */
+/* .row: baris daftar dalam panel — label kiri, aksi kanan; sama ritme dgn .list li. */
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; min-width: 0;
+}
+.row:last-child { border-bottom: 0; }
+.row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+/* Nama + meta di dalam .row: <b> dan <span> inline tanpa spasi → "bedrockVanilla Bedrock".
+   Ditumpuk jadi dua baris supaya nama jadi judul baris, meta jadi keterangan.
+   flex:1 wajib — tanpa itu justify-content:space-between menyebar .nm ke tengah
+   dan meninggalkan jurang 260px sesudah titik status. */
+.row .nm { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.row .nm b { font-weight: 600; font-size: 13px; }
+.row .nm span { color: var(--mut); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+/* .field: label + kontrol; label = ink-2 12.5px/500 seperti .login-field. */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > span, .field > label { font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.field input, .field select { width: 100%; }
+.field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.field input[aria-invalid="true"] { border-color: var(--bad); }
+/* .banner.ok: sukses bermakna sehat — sama struktur banner error (.banner). */
+.banner.ok { background: var(--ok-soft); color: var(--ok); }
+/* .mod-card.on: kartu paket terpilih — border aksen, bukan shadow. */
+.mod-card { cursor: pointer; }
+.mod-card.on { border-color: var(--accent); background: var(--accent-soft); }
+/* .btn pada <button>: hanya alias .p (primer) agar konsisten dgn sistem kontrol. */
+button.btn.p { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; font-weight: 600; }
+button.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
+@media (max-width: 860px) {
+  .row { flex-direction: column; align-items: stretch; }
+  .row .btns { margin-left: 0; }
+}
+@media (pointer: coarse) {
+  .row .btns button, .node-form .btns button { min-height: 40px; }
 }

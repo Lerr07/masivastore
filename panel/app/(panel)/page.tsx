@@ -1,85 +1,119 @@
 "use client";
 
-// Dashboard: susunan mengikuti DESIGN.md — header → strip → tabel → dua panel.
-// Tidak ada state global: pencarian lokal, data server dari provider.
+// Dashboard: ringkasan server Wings (state langsung dari daemon) + pintasan ke /wings.
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useServers } from "@/components/providers/ServersProvider";
-import { MachinesPanel } from "@/components/dashboard/MachinesPanel";
-import { LedgerPanel } from "@/components/dashboard/LedgerPanel";
-import { RecentBackups } from "@/components/dashboard/RecentBackups";
-import { ServerTable } from "@/components/dashboard/ServerTable";
-import { SummaryStrip } from "@/components/dashboard/SummaryStrip";
 import { Icon } from "@/components/shell/Icon";
 import { Panel } from "@/components/ui/Panel";
-import { ErrorBanner } from "@/components/ui/States";
+import { EmptyState, ErrorBanner } from "@/components/ui/States";
+
+type Row = {
+  uuid: string;
+  name: string;
+  egg: string;
+  image: string;
+  memory_mb: number;
+  allocation: string;
+  state: string | null;
+  install_status: string | null;
+};
+
+const chipFor = (state: string | null) =>
+  state === "running"
+    ? "chip chipok"
+    : state === "starting" || state === "installing"
+      ? "chip chipp"
+      : state === "crashed"
+        ? "chip chipbad"
+        : "chip";
 
 export default function DashboardPage() {
-  const { rows, error, loading, refresh, role } = useServers();
-  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const q = query.trim().toLowerCase();
-  const filtered = q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows;
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const res = await fetch("/api/wings/servers");
+      const j = (await res.json().catch(() => ({}))) as Row[] | { error?: string };
+      if (Array.isArray(j)) setRows(j);
+      else setError(j.error ?? `HTTP ${res.status}`);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    const id = setInterval(() => void load(), 10000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  const running = rows?.filter((r) => r.state === "running").length ?? 0;
+
+  if (error && rows === null) {
+    return (
+      <>
+        <div className="ph">
+          <div>
+            <h1>Dashboard</h1>
+          </div>
+        </div>
+        <ErrorBanner message={error} onRetry={() => void load()} />
+      </>
+    );
+  }
 
   return (
     <>
       <div className="ph">
         <div>
           <h1>Dashboard</h1>
-          {/* Strip di bawah sudah memegang angka hidup; subjudul tidak mengulanginya. */}
-          <p>{loading ? "memuat status server…" : `${rows.length} server terdaftar`}</p>
+          <p>
+            {rows === null
+              ? "memuat status server…"
+              : `${running} dari ${rows.length} server sedang jalan`}
+          </p>
         </div>
         <div className="act">
-          {rows.length > 3 ? (
-            <label className="search">
-              <Icon name="search" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari server…"
-                aria-label="Cari server"
-              />
-            </label>
-          ) : null}
-          {role === "member" ? (
-            <Link className="btn" href="/order">
-              Sewa server
-            </Link>
-          ) : null}
+          <Link href="/servers" className="btn" style={{ textDecoration: "none" }}>
+            <Icon name="agent" /> Buka Servers
+          </Link>
         </div>
       </div>
 
-      {error ? <ErrorBanner message={`Status server gagal dimuat: ${error}`} onRetry={refresh} /> : null}
-
-      <SummaryStrip />
-
-      <Panel
-        title="Server"
-        sub={q ? `${filtered.length} dari ${rows.length}` : undefined}
-        right={
-          role === "owner" ? (
-            <Link className="btn p" href="/new">
-              Buat server
-            </Link>
-          ) : null
-        }
-      >
-        <ServerTable rows={filtered} />
-      </Panel>
-
-      {role === "owner" ? (
-        <>
-          <div className="cols">
-            <RecentBackups />
-            <MachinesPanel />
+      <Panel title="Server" sub={rows ? `${rows.length} server` : "memuat…"}>
+        {rows === null ? (
+          <p className="mut">memuat…</p>
+        ) : rows.length === 0 ? (
+          <EmptyState
+            title="Belum ada server"
+            message="Owner membuat server dari egg di halaman Servers. Klien memesan paket di halaman Billing."
+          />
+        ) : (
+          <div className="list">
+            {rows.map((r) => (
+              <div key={r.uuid} className="row">
+                <span className={`dot ${r.state === "running" ? "doton" : "dot"}`} />
+                <div className="nm">
+                  <b>{r.name}</b>
+                  <span>
+                    {r.egg} · {r.memory_mb} MB · {r.allocation}
+                    {r.install_status ? ` · ${r.install_status}` : ""}
+                  </span>
+                </div>
+                <span className={chipFor(r.state)}>{r.state ?? "tak diketahui"}</span>
+                <div className="btns">
+                  <Link href="/servers" style={{ textDecoration: "none" }}>
+                    <Icon name="mods" /> Konsol
+                  </Link>
+                </div>
+              </div>
+            ))}
           </div>
-          <LedgerPanel />
-        </>
-      ) : (
-        <RecentBackups />
-      )}
+        )}
+      </Panel>
     </>
   );
 }

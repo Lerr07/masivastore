@@ -10,6 +10,10 @@ export function middleware(req: NextRequest) {
 
   const { pathname } = req.nextUrl;
   if (pathname.startsWith("/login") || pathname.startsWith("/api/auth")) return NextResponse.next();
+  // /api/remote/* = endpoint Wings (auth Bearer node di route handler, bukan cookie panel).
+  if (pathname.startsWith("/api/remote/")) return NextResponse.next();
+  // /api/cron/* = timer billing (auth header X-Billing-Token di route handler).
+  if (pathname.startsWith("/api/cron/")) return NextResponse.next();
   if (req.cookies.get(COOKIE)?.value) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {

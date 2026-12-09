@@ -863,24 +863,10 @@ export function dbSetOrder(
 
 // ---------- saldo ----------
 
-export type LedgerRow = {
-  id: number;
-  delta: number;
-  balance_after: number;
-  ref: string | null;
-  created_at: string;
-};
-
 function recordLedger(userId: number, delta: number, balanceAfter: number, ref: string | null): void {
   getDb()
     .prepare("INSERT INTO balance_ledger (user_id, delta, balance_after, ref, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(userId, delta, balanceAfter, ref, new Date().toISOString());
-}
-
-export function dbListLedger(userId: number, limit = 100): LedgerRow[] {
-  return getDb()
-    .prepare("SELECT id, delta, balance_after, ref, created_at FROM balance_ledger WHERE user_id = ? ORDER BY id DESC LIMIT ?")
-    .all(userId, limit) as LedgerRow[];
 }
 
 export function dbBalance(userId: number): number {

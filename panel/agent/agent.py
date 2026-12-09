@@ -1593,9 +1593,14 @@ def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rc
     `enable-lan-visibility=false` mencegah server pindah ke port default.
     BDS tidak punya RCON — konsol panel lewat stdin (lihat unit_mc_text).
     """
-    write_props_to(
-        directory / "server.properties",
-        {
+    udp_ports = ""
+    if payload.get("udp_public_port"):
+        udp_ports = (
+            f"{payload['public_ip']}:{payload['udp_public_port']}:{mc_port}"
+            if payload.get("public_ip")
+            else f"{payload['udp_public_port']}:{mc_port}"
+        )
+    props = {
             "server-port": str(mc_port),
             # BDS menolak start kalau server-port == server-portv6 (dua bind di
             # port sama). IPv6 tidak dipakai node, jadi biarkan default 19133.
@@ -1616,8 +1621,10 @@ def write_bds_config(directory: Path, name: str, mc_port: int, payload: dict, rc
             "rcon.port": str(get_free_rcon_port()),
             "rcon.password": rcon_pass,
             "server-authoritative-movement": "server-auth",
-        },
-    )
+    }
+    if udp_ports:
+        props["server-udp-ports"] = udp_ports
+    write_props_to(directory / "server.properties", props)
 
 
 def write_props_to(path: Path, props: dict[str, str]) -> None:

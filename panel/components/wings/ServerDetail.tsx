@@ -1,0 +1,289 @@
+"use client";
+
+// Detail server Wings: tab Konsol | Files | Backup | Startup | Bahaya.
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useToast } from "@/components/providers/ToastProvider";
+import { WingsConsole } from "./WingsConsole";
+import { FileManager } from "./FileManager";
+import { BackupPanel } from "./BackupPanel";
+import { ModsPanel } from "./ModsPanel";
+
+type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
+type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
+type Srv = {
+  uuid: string;
+  name: string;
+  description: string | null;
+  egg: Egg;
+  image: string;
+  startup: string | null;
+  memory_mb: number;
+  disk_mb: number;
+  cpu_percent: number;
+  allocation_ip: string;
+  allocation_port: number;
+  domain: string | null;
+  owner_id: number | null;
+  can_manage: boolean;
+  env: Record<string, string>;
+  status: string | null;
+};
+
+const TABS = ["Konsol", "Files", "Backup", "Mods", "Startup", "Bahaya"] as const;
+const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+  return j;
+}
+
+export function ServerDetail({ uuid }: { uuid: string }) {
+  const router = useRouter();
+  const { show } = useToast();
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Konsol");
+  const [srv, setSrv] = useState<Srv | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // form startup
+  const [name, setName] = useState("");
+  const [image, setImage] = useState("");
+  const [memory, setMemory] = useState(1024);
+  const [disk, setDisk] = useState(0);
+  const [cpu, setCpu] = useState(0);
+  const [port, setPort] = useState(0);
+  const [startup, setStartup] = useState("");
+  const [domain, setDomain] = useState("");
+  const [env, setEnv] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    try {
+      const s = await api<Srv>(`/api/wings/server?uuid=${encodeURIComponent(uuid)}`);
+      setSrv(s);
+      setName(s.name);
+      setImage(s.image);
+      setMemory(s.memory_mb);
+      setDisk(s.disk_mb);
+      setCpu(s.cpu_percent);
+      setPort(s.allocation_port);
+      setStartup(s.startup ?? s.egg.startup ?? "");
+      setDomain(s.domain ?? "");
+      setEnv(s.env ?? {});
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [uuid]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const power = async (action: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/wings/servers`, { method: "PATCH", body: JSON.stringify({ uuid, action }) });
+      show(`perintah ${action} terkirim`);
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveStartup = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/wings/server`, {
+        method: "PATCH",
+        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, allocation_port: port, domain: domain.trim() || null, startup, env }),
+      });
+      show("tersimpan — berlaku pada start berikutnya");
+      void load();
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!confirm(`Hapus server ${srv?.name}? Container & volume ikut terhapus.`)) return;
+    setBusy(true);
+    try {
+      await api(`/api/wings/servers?uuid=${encodeURIComponent(uuid)}`, { method: "DELETE" });
+      show("server dihapus");
+      router.push("/servers");
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) {
+    return (
+      <p className="pad mut" style={{ color: "var(--bad)" }}>
+        {error}
+      </p>
+    );
+  }
+  if (!srv) return <p className="pad mut">memuat…</p>;
+
+  const images = Object.values(srv.egg.docker_images ?? {});
+  const vars = srv.egg.variables ?? [];
+
+  return (
+    <>
+      <div className="ph">
+        <div>
+          <p className="mut" style={{ margin: 0 }}>
+            <Link href="/servers">Servers</Link> / {srv.name}
+          </p>
+          <h1>{srv.name}</h1>
+          <p>
+            {srv.egg.name} · {srv.allocation_ip}:{srv.allocation_port}
+            {srv.status ? ` · ${srv.status}` : ""}
+          </p>
+        </div>
+        <div className="act btns">
+          <button type="button" disabled={busy} onClick={() => void power("start")}>
+            Start
+          </button>
+          <button type="button" disabled={busy} onClick={() => void power("restart")}>
+            Restart
+          </button>
+          <button type="button" disabled={busy} onClick={() => void power("stop")}>
+            Stop
+          </button>
+          <button type="button" className="d" disabled={busy} onClick={() => void power("kill")}>
+            Kill
+          </button>
+        </div>
+      </div>
+
+      <div className="tabs" role="tablist" style={{ marginBottom: 12 }}>
+        {TABS.filter((t) => srv.can_manage || !ADMIN_TABS.has(t)).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? "on" : ""}
+            onClick={() => setTab(t)}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {tab === "Konsol" ? <WingsConsole uuid={uuid} name={srv.name} /> : null}
+      {tab === "Files" ? (
+        <div className="panel">
+          <FileManager uuid={uuid} />
+        </div>
+      ) : null}
+      {tab === "Backup" ? (
+        <div className="panel">
+          <BackupPanel uuid={uuid} canRestore={srv.can_manage} />
+        </div>
+      ) : null}
+
+      {tab === "Mods" ? (
+        <div className="panel">
+          <ModsPanel uuid={uuid} />
+        </div>
+      ) : null}
+
+      {tab === "Startup" ? (
+        <div className="panel pad">
+          <div className="node-form" style={{ display: "grid", gap: 14, maxWidth: 640 }}>
+            <label>
+              <span className="hint">Nama</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label>
+              <span className="hint">Docker image</span>
+              <select value={image} onChange={(e) => setImage(e.target.value)} style={{ width: "100%", maxWidth: 320 }}>
+                {[...new Set([image, ...images])].filter(Boolean).map((img) => (
+                  <option key={img} value={img}>
+                    {img}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <label>
+                <span className="hint">RAM (MB)</span>
+                <input type="number" min={64} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
+              </label>
+              <label>
+                <span className="hint">Disk (MB, 0 = bebas)</span>
+                <input type="number" min={0} value={disk} onChange={(e) => setDisk(Number(e.target.value))} style={{ width: 150 }} />
+              </label>
+              <label>
+                <span className="hint">CPU % (0 = bebas)</span>
+                <input type="number" min={0} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} style={{ width: 120 }} />
+              </label>
+              <label>
+                <span className="hint">Port host</span>
+                <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} style={{ width: 110 }} />
+              </label>
+            </div>
+            <label>
+              <span className="hint">Subdomain (kosongkan untuk hanya host:port)</span>
+              <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="survival" className="mono" />
+            </label>
+            <label>
+              <span className="hint">Startup command (template egg)</span>
+              <input value={startup} onChange={(e) => setStartup(e.target.value)} className="mono" />
+            </label>
+            {vars.length > 0 ? (
+              <div>
+                <span className="hint" style={{ display: "block", marginBottom: 6 }}>
+                  Variabel egg
+                </span>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {vars.map((v) => (
+                    <label key={v.env_variable}>
+                      <span className="hint">
+                        {v.env_variable}
+                        {v.description ? ` — ${v.description}` : ""}
+                      </span>
+                      <input
+                        value={env[v.env_variable] ?? v.default_value ?? ""}
+                        onChange={(e) => setEnv((prev) => ({ ...prev, [v.env_variable]: e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div>
+              <button type="button" className="p" disabled={busy} onClick={() => void saveStartup()}>
+                Simpan perubahan
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "Bahaya" ? (
+        <div className="panel pad">
+          <h2>Hapus server</h2>
+          <p className="mut">
+            Container, volume, dan catatan server <b>{srv.name}</b> di panel ikut terhapus. Backup tar di node
+            (tab Backup) tidak ikut terhapus.
+          </p>
+          <button type="button" className="d" disabled={busy} onClick={() => void remove()}>
+            Hapus server permanen
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}

@@ -1,141 +1,248 @@
 "use client";
 
-// Halaman Servers: tabel yang sama dengan Dashboard, ditambah aksi Hapus.
-// Dua tingkat: lepas dari daftar (agent tetap hidup) vs hapus total dari mesin.
-// Keduanya dikonfirmasi terpisah dan tercatat di tabel audit.
+// Daftar server Wings + form buat server dari egg.
 
-import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useServers } from "@/components/providers/ServersProvider";
 import { useToast } from "@/components/providers/ToastProvider";
-import { DeleteServerDialog } from "@/components/dashboard/DeleteServerDialog";
-import type { DialogChoice } from "@/components/dashboard/DeleteServerDialog";
-import { ServerTable } from "@/components/dashboard/ServerTable";
 import { Icon } from "@/components/shell/Icon";
 import { Panel } from "@/components/ui/Panel";
 import { EmptyState, ErrorBanner } from "@/components/ui/States";
-import { isOn } from "@/lib/format";
-import type { ServerRow } from "@/lib/types";
+
+type Row = {
+  uuid: string;
+  name: string;
+  egg: string;
+  image: string;
+  memory_mb: number;
+  allocation: string;
+  state: string | null;
+  install_status: string | null;
+  owner_id: number | null;
+  can_manage: boolean;
+  domain: string | null;
+};
+
+type EggRow = { id: number; name: string; images: Record<string, string> };
+type UserRow = { id: number; username: string; name: string; role: string };
+
+const chipFor = (state: string | null) =>
+  state === "running"
+    ? "chip chipok"
+    : state === "starting" || state === "installing"
+      ? "chip chipp"
+      : state === "crashed"
+        ? "chip chipbad"
+        : "chip";
+
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
+  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+  return j;
+}
 
 export default function ServersPage() {
-  const { rows, error, loading, refresh, role } = useServers();
   const { show } = useToast();
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [eggs, setEggs] = useState<EggRow[]>([]);
+  const [users, setUsers] = useState<UserRow[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [pending, setPending] = useState<ServerRow | null>(null);
-  const [query, setQuery] = useState("");
-  const masalah = useSearchParams().get("masalah") === "1";
+  const [creating, setCreating] = useState(false);
 
-  const slugOf = (row: ServerRow) => (typeof row.status?.slug === "string" ? row.status.slug : "");
+  const [eggId, setEggId] = useState<number | "">("");
+  const [name, setName] = useState("");
+  const [memory, setMemory] = useState(1024);
+  const [port, setPort] = useState("");
+  const [ownerId, setOwnerId] = useState<number | "">("");
 
-  const remove = async (row: ServerRow, choice: DialogChoice) => {
-    if (busy) return;
-    setPending(null);
-
-    const purge = choice === "purge";
-    const slug = slugOf(row);
-
-    setBusy(row.id);
+  const load = useCallback(async () => {
+    setError(null);
     try {
-      const query = purge ? `?purge=1&confirm=${encodeURIComponent(slug)}&keep=0` : "";
-      const res = await fetch(`/api/servers/${encodeURIComponent(row.id)}${query}`, { method: "DELETE" });
-      const json = (await res.json().catch(() => ({ error: "respons bukan JSON" }))) as { error?: string };
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      show(purge ? `${row.name} dihapus total dari mesin` : `${row.name} dilepas dari daftar`);
-      refresh();
+      const [s, e, me, u] = await Promise.all([
+        api<Row[]>("/api/wings/servers"),
+        api<EggRow[]>("/api/wings/eggs").catch(() => []),
+        api<{ user?: { role?: string } }>("/api/me").catch(() => ({} as { user?: { role?: string } })),
+        api<{ users: UserRow[] }>("/api/users").catch(() => ({ users: [] })),
+      ]);
+      setRows(s);
+      setEggs(Array.isArray(e) ? e : []);
+      setUsers(Array.isArray(u.users) ? u.users : []);
+      setIsAdmin(me.user?.role === "owner");
+      if (eggId === "" && Array.isArray(e) && e.length > 0) setEggId(e[0].id);
     } catch (e) {
-      show(`gagal: ${(e as Error).message}`, "err");
+      setError((e as Error).message);
+    }
+  }, [eggId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const power = async (uuid: string, action: string) => {
+    setBusy(uuid);
+    try {
+      await api("/api/wings/servers", { method: "PATCH", body: JSON.stringify({ uuid, action }) });
+      show(`perintah ${action} terkirim`);
+      setTimeout(() => void load(), 1200);
+    } catch (e) {
+      show((e as Error).message, "err");
     } finally {
       setBusy(null);
     }
   };
 
-  const alive = rows.filter((r) => isOn(r.status)).length;
-
-  const q = query.trim().toLowerCase();
-  const base = masalah ? rows.filter((r) => !isOn(r.status)) : rows;
-  const shown = q
-    ? base.filter((r) => r.name.toLowerCase().includes(q) || (r.host ?? "").toLowerCase().includes(q))
-    : base;
+  const create = async () => {
+    if (eggId === "" || !name.trim() || !port) {
+      show("egg, nama, dan port wajib", "err");
+      return;
+    }
+    setCreating(true);
+    try {
+      const r = await api<{ uuid: string; error?: string }>("/api/wings/servers", {
+        method: "POST",
+        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), owner_id: ownerId === "" ? null : ownerId }),
+      });
+      if (r.error) show(r.error, "err");
+      else show("server dibuat");
+      setName("");
+      setPort("");
+      void load();
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setCreating(false);
+    }
+  };
 
   return (
     <>
       <div className="ph">
         <div>
-          <h1>{masalah ? "Butuh perhatian" : "Servers"}</h1>
-          <p>
-            {loading
-              ? "memuat status server…"
-              : masalah
-                ? `${base.length} server tidak hidup · dari ${rows.length} terdaftar`
-                : q
-                  ? `${shown.length} dari ${rows.length} server cocok`
-                  : `${rows.length} server · ${alive} hidup`}
-          </p>
+          <h1>Servers</h1>
+          <p>Server Docker di node ini, dikelola Wings. Klik nama untuk konsol, files, backup.</p>
         </div>
-        {role === "owner" ? (
-          <div className="act">
-            <Link className="btn" href="/add">
-              Tambah agent
-            </Link>
-          </div>
-        ) : null}
       </div>
 
-      {error ? <ErrorBanner message={`Status server gagal dimuat: ${error}`} onRetry={refresh} /> : null}
+      {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
-      <Panel
-        title={role === "owner" ? "Semua server" : "Server saya"}
-        sub={busy ? "menghapus…" : undefined}
-        right={
-          masalah ? (
-            <Link className="btn" href="/servers">
-              Semua server
-            </Link>
-          ) : rows.length > 4 ? (
-            <label className="search">
-              <Icon name="search" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari nama atau mesin…"
-                aria-label="Cari server"
-              />
-            </label>
-          ) : undefined
-        }
-      >
-        {shown.length === 0 && q ? (
+      <Panel title="Daftar server" sub={rows ? `${rows.length} server` : "memuat…"}>
+        {rows === null ? (
+          <p className="pad mut">memuat…</p>
+        ) : rows.length === 0 ? (
           <EmptyState
-            title="Tidak ada yang cocok"
-            message={`Tidak ada server dengan nama atau mesin yang mengandung “${query.trim()}”.`}
-            action={
-              <button type="button" onClick={() => setQuery("")} style={{ marginTop: 8 }}>
-                Hapus pencarian
-              </button>
+            title="Belum ada server"
+            message={
+              isAdmin
+                ? "Buat server pertama dari egg di formulir bawah."
+                : "Pilih paket di halaman Billing — admin akan membuatkannya setelah disetujui."
             }
           />
         ) : (
-          <ServerTable rows={shown} withDelete={role === "owner"} onDelete={(row) => setPending(row)} />
+          <div className="list">
+            {rows.map((r) => (
+              <div key={r.uuid} className="row">
+                <span className={`dot ${r.state === "running" ? "doton" : "dot"}`} />
+                <div className="nm">
+                  <b>
+                    <Link href={`/servers/${r.uuid}`}>{r.name}</Link>
+                  </b>
+                  <span>
+                    {r.egg} · {r.memory_mb} MB · {r.allocation}
+                    {r.install_status ? ` · ${r.install_status}` : ""}
+                    {r.domain ? ` · ${r.domain}` : ""}
+                    {isAdmin && r.owner_id ? ` · pemilik: #${r.owner_id}` : ""}
+                  </span>
+                </div>
+                <span className={chipFor(r.state)}>{r.state ?? "tak diketahui"}</span>
+                <div className="btns">
+                  <Link href={`/servers/${r.uuid}`} style={{ textDecoration: "none" }}>
+                    <Icon name="mods" /> Kelola
+                  </Link>
+                  <button type="button" disabled={busy === r.uuid} onClick={() => void power(r.uuid, "start")}>
+                    Start
+                  </button>
+                  <button type="button" disabled={busy === r.uuid} onClick={() => void power(r.uuid, "stop")}>
+                    Stop
+                  </button>
+                  <button type="button" disabled={busy === r.uuid} onClick={() => void power(r.uuid, "restart")}>
+                    Restart
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </Panel>
 
-      {pending ? (
-        <DeleteServerDialog
-          name={pending.name}
-          slug={slugOf(pending)}
-          onClose={() => setPending(null)}
-          onChoose={(choice) => void remove(pending, choice)}
-        />
-      ) : null}
-
-      {role === "owner" ? (
-        <p className="hint">
-          Hapus dari daftar hanya melepas agent dari panel. Hapus total meminta agent menghapus world, folder server,
-          dan unit systemd-nya sendiri — hanya tersedia untuk server yang melaporkan slug.
-        </p>
-      ) : null}
+      <Panel
+        title={isAdmin ? "Buat server baru" : "Butuh server baru?"}
+        sub={isAdmin ? "dari egg Pterodactyl" : "lewat langganan"}
+      >
+        {!isAdmin ? (
+          <p className="pad mut">
+            Menambah server adalah wewenang admin. Pilih paket di{" "}
+            <Link href="/billing">Billing</Link> — admin akan membuatkannya setelah disetujui.
+          </p>
+        ) : eggs.length === 0 ? (
+          <p className="pad mut">
+            Belum ada egg. Impor egg JSON dulu di halaman <Link href="/eggs">Eggs</Link>.
+          </p>
+        ) : (
+          <div className="pad">
+            <div className="node-form" style={{ display: "grid", gap: 12, maxWidth: 560 }}>
+              <label>
+                <span className="hint">Egg</span>
+                <select value={eggId} onChange={(e) => setEggId(Number(e.target.value))} style={{ width: "100%", maxWidth: 360 }}>
+                  {eggs.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="hint">Nama server</span>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="mis. survival-2" />
+              </label>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <label>
+                  <span className="hint">RAM (MB)</span>
+                  <input type="number" min={256} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
+                </label>
+                <label>
+                  <span className="hint">Port host (alokasi)</span>
+                  <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="25570" style={{ width: 130 }} />
+                </label>
+              </div>
+              <label>
+                <span className="hint">Pemilik (klien)</span>
+                <select
+                  value={ownerId}
+                  onChange={(e) => setOwnerId(e.target.value === "" ? "" : Number(e.target.value))}
+                  style={{ width: "100%", maxWidth: 360 }}
+                >
+                  <option value="">— milik admin (tidak tampil ke klien) —</option>
+                  {users
+                    .filter((u) => u.role !== "owner")
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.username})
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div>
+                <button type="button" className="p" disabled={creating} onClick={() => void create()}>
+                  {creating ? "membuat…" : "Buat server"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Panel>
     </>
   );
 }

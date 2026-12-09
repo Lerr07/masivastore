@@ -1,0 +1,132 @@
+// GET /api/wings/files — file manager server (langsung di volume Wings).
+//   ?uuid=...&op=list&path=
+//   ?uuid=...&op=read&path=
+//   ?uuid=...&op=download&path=
+// POST /api/wings/files — op: write|mkdir|rename|delete|upload
+// Panel dan Wings satu host; panel (mcpanel) menulis lewat izin grup volume.
+
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { NextResponse, type NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth";
+import { dbFindWingsServer } from "@/lib/wings-db";
+import { canAccess } from "@/lib/access";
+import { listDir, readText, relFrom, safeJoin, volumeDir, MAX_FILE_BYTES } from "@/lib/volume";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const err = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
+
+function guard(uuid: string | null, me: Parameters<typeof canAccess>[0]) {
+  if (!uuid) return { error: err("uuid wajib") };
+  const srv = dbFindWingsServer(uuid);
+  if (!srv) return { error: err("server tidak ada", 404) };
+  if (!canAccess(me, srv)) return { error: err("bukan server Anda", 403) };
+  try {
+    return { uuid, volume: volumeDir(uuid) };
+  } catch (e) {
+    return { error: err((e as Error).message) };
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const me = await requireUser();
+  if (!me) return err("belum masuk", 401);
+  const url = new URL(req.url);
+  const g = guard(url.searchParams.get("uuid"), me);
+  if ("error" in g) return g.error;
+  const op = url.searchParams.get("op") ?? "list";
+  const rel = url.searchParams.get("path") ?? "";
+  try {
+    if (op === "list") {
+      return NextResponse.json(await listDir(g.volume, rel));
+    }
+    if (op === "read") {
+      return NextResponse.json(await readText(g.volume, rel));
+    }
+    if (op === "download") {
+      const p = safeJoin(g.volume, rel);
+      const st = await fs.stat(p);
+      if (st.isDirectory()) return err("direktori tidak bisa diunduh");
+      const buf = await fs.readFile(p);
+      return new NextResponse(new Uint8Array(buf), {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${path.basename(p)}"`,
+        },
+      });
+    }
+    return err("op tidak dikenal");
+  } catch (e) {
+    return err((e as Error).message === "ENOENT" ? "tidak ditemukan" : (e as Error).message, 404);
+  }
+}
+
+async function assertEditable(volume: string, rel: string) {
+  const st = await fs.stat(safeJoin(volume, rel)).catch(() => null);
+  return rel.split("/").some((seg) => seg === "world" || seg === "worlds") ? false : st === null || !st.isDirectory();
+}
+
+export async function POST(req: NextRequest) {
+  const me = await requireUser();
+  if (!me) return err("belum masuk", 401);
+  const body = (await req.json().catch(() => ({}))) as {
+    uuid?: string;
+    op?: string;
+    path?: string;
+    to?: string;
+    content?: string;
+  };
+  const g = guard(body.uuid ?? null, me);
+  if ("error" in g) return g.error;
+  const rel = body.path ?? "";
+  try {
+    switch (body.op) {
+      case "write": {
+        if (typeof body.content !== "string") return err("content wajib");
+        if (Buffer.byteLength(body.content) > MAX_FILE_BYTES) return err("file terlalu besar");
+        const p = safeJoin(g.volume, rel);
+        if (!rel) return err("path wajib");
+        await fs.mkdir(path.dirname(p), { recursive: true });
+        await fs.writeFile(p, body.content, "utf8");
+        return NextResponse.json({ ok: true });
+      }
+      case "mkdir": {
+        if (!rel) return err("nama wajib");
+        await fs.mkdir(safeJoin(g.volume, rel), { recursive: true });
+        return NextResponse.json({ ok: true });
+      }
+      case "rename": {
+        if (!rel || !body.to) return err("path dan to wajib");
+        const from = safeJoin(g.volume, rel);
+        const to = safeJoin(g.volume, body.to);
+        await fs.mkdir(path.dirname(to), { recursive: true });
+        await fs.rename(from, to);
+        return NextResponse.json({ ok: true });
+      }
+      case "delete": {
+        if (!rel) return err("path wajib");
+        const p = safeJoin(g.volume, rel);
+        // Jangan biarkan direktori kosong-via-rm abal: tolak akar volume.
+        if (relFrom(g.volume, p) === "") return err("akar volume tidak bisa dihapus");
+        await fs.rm(p, { recursive: true, force: true });
+        return NextResponse.json({ ok: true });
+      }
+      case "upload": {
+        // content base64 — panel ini kecil, tanpa multipart.
+        const b64 = (body as { content?: string }).content ?? "";
+        const buf = Buffer.from(b64, "base64");
+        if (buf.length > 50 * 1024 * 1024) return err("berkas > 50 MB");
+        const p = safeJoin(g.volume, rel);
+        await fs.mkdir(path.dirname(p), { recursive: true });
+        await fs.writeFile(p, buf);
+        return NextResponse.json({ ok: true });
+      }
+      default:
+        return err("op tidak dikenal: " + (body.op ?? "(kosong)"));
+    }
+  } catch (e) {
+    return err((e as Error).message);
+  }
+}

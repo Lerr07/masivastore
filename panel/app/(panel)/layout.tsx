@@ -1,6 +1,4 @@
 import { redirect } from "next/navigation";
-import { ServersProvider } from "@/components/providers/ServersProvider";
-import { ProvisionBanner } from "@/components/shell/ProvisionBanner";
 import { BottomBar } from "@/components/shell/BottomBar";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { authEnabled, currentUser } from "@/lib/auth";
@@ -11,21 +9,18 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const user = await currentUser();
   if (authEnabled() && !user) redirect("/login");
 
+  const role = user?.role ?? "owner";
+
   return (
-    <ServersProvider role={user?.role ?? "owner"}>
-      <div className="app">
-        <Sidebar
-          me={user ? { name: user.name, role: user.role === "owner" ? "pemilik" : "anggota" } : undefined}
-          role={user?.role ?? "owner"}
-        />
-        <main>
-          <div className="wrap view">
-            {(user?.role ?? "owner") === "owner" ? <ProvisionBanner /> : null}
-            {children}
-          </div>
-        </main>
-      </div>
-      <BottomBar role={user?.role ?? "owner"} />
-    </ServersProvider>
+    <div className="app">
+      <Sidebar
+        me={user ? { name: user.name, role: role === "owner" ? "pemilik" : "anggota" } : undefined}
+        role={role}
+      />
+      <main>
+        <div className="wrap view">{children}</div>
+      </main>
+      <BottomBar role={role} />
+    </div>
   );
 }
