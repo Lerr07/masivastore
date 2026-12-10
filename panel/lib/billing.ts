@@ -167,23 +167,6 @@ export function createSub(uuid: string, userId: number, plan: Plan): Subscriptio
 }
 
 /** Port alokasi bebas berikutnya dari 25600 ke atas. */
-export function nextFreePort(): number {
-  ensureBillingSchema();
-  const rows = getDb()
-    .prepare("SELECT allocation_port FROM wings_servers")
-    .all() as Array<{ allocation_port: number }>;
-  const used = new Set(rows.map((r) => Number(r.allocation_port)));
-  // Port publik (NAT) juga dipesan di router; jangan sampai bentrok dengan bind Wings.
-  try {
-    for (const p of dbUsedPublicPorts()) used.add(p);
-  } catch {
-    /* tabel sisi Wings belum ada — abaikan */
-  }
-  let p = 25600;
-  while (used.has(p)) p++;
-  return p;
-}
-
 // ---------- penegakan ----------
 
 export async function suspendServer(uuid: string): Promise<void> {
@@ -291,18 +274,23 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
   const charged = dbDeductBalance(order.user_id, plan.price_idr, `order#${id}:${order.server_name}`);
   if (!charged.ok) return { ok: false, error: "saldo klien tidak cukup — suruh top-up dulu" };
 
-  const uuid = dbInsertWingsServer({
+  let uuid: string;
+  try {
+    uuid = dbInsertWingsServer({
     egg_id: egg.id,
     name: order.server_name,
     image,
     memory_mb: plan.ram_mb,
     disk_mb: plan.storage_gb * 1024,
     cpu_percent: plan.cpu_pct,
-    allocation_port: nextFreePort(),
     owner_id: order.user_id,
     env: order.mc_version ? { MC_VERSION: order.mc_version } : {},
-    skip_install: false,
-  });
+      skip_install: false,
+    });
+  } catch (e) {
+    dbAddBalance(order.user_id, plan.price_idr, `refund:order#${id}`);
+    return { ok: false, error: (e as Error).message };
+  }
   try {
     await wingsCreateServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid, true);
     await wingsSyncServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid).catch(() => undefined);

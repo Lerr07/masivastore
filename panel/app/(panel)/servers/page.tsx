@@ -22,6 +22,7 @@ type Row = {
   owner_id: number | null;
   node_id: number | null;
   node: string;
+  hostname: string | null;
   can_manage: boolean;
   domain: string | null;
 };
@@ -103,18 +104,33 @@ export default function ServersPage() {
   };
 
   const create = async () => {
-    if (eggId === "" || !name.trim() || !port) {
-      show("egg, nama, dan port wajib", "err");
+    if (eggId === "" || !name.trim()) {
+      show("egg dan nama wajib", "err");
       return;
     }
     setCreating(true);
     try {
-      const r = await api<{ uuid: string; error?: string }>("/api/wings/servers", {
-        method: "POST",
-        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), public_port: publicPort ? Number(publicPort) : null, owner_id: ownerId === "" ? null : ownerId, node_id: nodeId === "" ? null : nodeId }),
-      });
+      const r = await api<{ uuid: string; error?: string; allocation_port?: number; public_port?: number | null; domain?: string | null }>(
+        "/api/wings/servers",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            egg_id: eggId,
+            name: name.trim(),
+            memory_mb: memory,
+            port: port ? Number(port) : undefined,
+            public_port: publicPort ? Number(publicPort) : null,
+            owner_id: ownerId === "" ? null : ownerId,
+            node_id: nodeId === "" ? null : nodeId,
+          }),
+        },
+      );
       if (r.error) show(r.error, "err");
-      else show("server dibuat");
+      else {
+        // Alokasi dihitung node: tampilkan hasilnya supaya admin tahu dapat apa.
+        const alamat = r.domain ? `${r.domain} · port ${r.allocation_port}` : `port ${r.allocation_port}`;
+        show(`server dibuat — ${alamat}`);
+      }
       setName("");
       setPort("");
       setPublicPort("");
@@ -162,7 +178,7 @@ export default function ServersPage() {
                     {r.egg} · {r.memory_mb} MB · {r.allocation}
                     {r.public_port ? ` · publik :${r.public_port}` : ""}
                     {r.install_status ? ` · ${r.install_status}` : ""}
-                    {r.domain ? ` · ${r.domain}` : ""}
+                    {r.hostname ? ` · ${r.hostname}` : ""}
                     {nodes.length > 1 ? ` · node ${r.node}` : ""}
                     {isAdmin && r.owner_id ? ` · pemilik: #${r.owner_id}` : ""}
                   </span>
@@ -219,11 +235,11 @@ export default function ServersPage() {
                   <input type="number" min={256} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
                 </label>
                 <label>
-                  <span className="hint">Port host (alokasi)</span>
-                  <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="25570" style={{ width: 130 }} />
+                  <span className="hint">Port (kosong = otomatis dari node)</span>
+                  <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="otomatis" style={{ width: 150 }} />
                 </label>
                 <label>
-                  <span className="hint">Port publik (NAT, opsional)</span>
+                  <span className="hint">Port publik (NAT, kosong = tanpa NAT)</span>
                   <input
                     value={publicPort}
                     onChange={(e) => setPublicPort(e.target.value.replace(/\D/g, ""))}

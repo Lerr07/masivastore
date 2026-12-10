@@ -33,6 +33,7 @@ type Srv = {
   public_port: number | null;
   node_id: number | null;
   node: string;
+  hostname: string | null;
   domain: string | null;
   owner_id: number | null;
   can_manage: boolean;
@@ -171,7 +172,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
             {srv.public_port && srv.public_port !== srv.allocation_port ? (
               <> (NAT → {srv.allocation_port})</>
             ) : null}
-            {srv.domain ? ` · ${srv.domain}` : ""}
+            {srv.hostname ? ` · ${srv.hostname}` : ""}
             {` · node ${srv.node ?? "—"}`}
             {srv.status ? ` · ${srv.status}` : ""}
           </p>

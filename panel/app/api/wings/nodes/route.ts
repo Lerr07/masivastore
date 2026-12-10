@@ -43,6 +43,8 @@ function nodeJson(n: NodeRow) {
     public_host: n.public_host,
     memory_mb: n.memory_mb,
     disk_mb: n.disk_mb,
+    port_start: n.port_start,
+    port_end: n.port_end,
     token_id_masked: n.token_id ? mask(n.token_id) : null,
     configured: Boolean(n.token && n.token_id),
   };
@@ -138,6 +140,8 @@ export async function POST(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
+    port_start?: number;
+    port_end?: number;
   };
 
   const name = String(body.name ?? "").trim();
@@ -151,6 +155,8 @@ export async function POST(req: NextRequest) {
   if (domain instanceof Error) return err(domain.message);
   const publicHost = checkHost(body.public_host);
   if (publicHost instanceof Error) return err(publicHost.message);
+  const range = checkRange(body.port_start, body.port_end);
+  if (range instanceof Error) return err(range.message);
 
   const id = dbInsertNode({
     uuid: randomUUID(),
@@ -164,6 +170,8 @@ export async function POST(req: NextRequest) {
     public_host: publicHost,
     memory_mb: Math.max(0, Math.floor(Number(body.memory_mb) || 0)),
     disk_mb: Math.max(0, Math.floor(Number(body.disk_mb) || 0)),
+    port_start: range.start,
+    port_end: range.end,
     // Token baru: Wings memakai pasangan ini untuk memanggil panel.
     token_id: randomBytes(24).toString("base64").slice(0, 32),
     token: randomBytes(48).toString("base64").slice(0, 64),
@@ -187,6 +195,8 @@ export async function PATCH(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
+    port_start?: number;
+    port_end?: number;
     rotate_token?: boolean;
   };
   const id = Number(body.id);
@@ -220,6 +230,12 @@ export async function PATCH(req: NextRequest) {
   }
   if (body.memory_mb !== undefined) patch.memory_mb = Math.max(0, Math.floor(Number(body.memory_mb) || 0));
   if (body.disk_mb !== undefined) patch.disk_mb = Math.max(0, Math.floor(Number(body.disk_mb) || 0));
+  if (body.port_start !== undefined || body.port_end !== undefined) {
+    const range = checkRange(body.port_start ?? n.port_start, body.port_end ?? n.port_end);
+    if (range instanceof Error) return err(range.message);
+    patch.port_start = range.start;
+    patch.port_end = range.end;
+  }
   if (body.rotate_token) {
     patch.token_id = randomBytes(24).toString("base64").slice(0, 32);
     patch.token = randomBytes(48).toString("base64").slice(0, 64);
@@ -254,6 +270,17 @@ function checkHost(v: unknown): string | Error {
   if (h && !HOST_RE.test(h)) return new Error("host publik tidak valid — contoh: 173.212.202.60 atau play.masivastore.my.id");
   return h;
 }
+/** Rentang port alokasi node; 0/0 = pakai default 25600 ke atas tanpa batas. */
+function checkRange(a: unknown, b: unknown): { start: number; end: number } | Error {
+  const start = Math.floor(Number(a) || 0);
+  const end = Math.floor(Number(b) || 0);
+  for (const [k, v] of [["awal", start], ["akhir", end]] as const) {
+    if (v && (v < 1 || v > 65535)) return new Error(`port ${k} harus 1–65535`);
+  }
+  if (start && end && end < start) return new Error("port akhir harus ≥ port awal");
+  return { start, end };
+}
+
 function checkDomain(v: unknown): string | Error {
   const d = String(v ?? "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
   if (d && !DOMAIN_RE.test(d)) return new Error("domain tidak valid — contoh: play.masivastore.my.id");

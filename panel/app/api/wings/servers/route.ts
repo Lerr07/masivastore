@@ -5,7 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbGetEgg, dbGetNode, dbListNodes, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
+import { dbGetEgg, dbGetNode, dbListNodes, dbUsedPublicPorts, serverAddress, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { renderStartup } from "@/lib/wings";
 import { isSuspended } from "@/lib/billing";
@@ -52,6 +52,7 @@ export async function GET() {
         state,
         install_status: srv.status,
         domain: srv.domain,
+        hostname: serverAddress(srv).hostname,
         owner_id: srv.owner_id,
         node_id: srv.node_id,
         node: nodeNames.get(srv.node_id ?? 1) ?? "—",
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
     port?: number;
     ip?: string;
     public_port?: number | null;
+    domain?: string | null;
     node_id?: number | null;
     env?: Record<string, string>;
     image?: string;
@@ -93,28 +95,50 @@ export async function POST(req: NextRequest) {
   if (!image) return NextResponse.json({ error: "egg tidak punya docker_images" }, { status: 400 });
 
   const memory = Math.max(256, Math.min(4096, body.memory_mb ?? 1024));
-  const port = body.port ?? 0;
-  if (!port) return NextResponse.json({ error: "port wajib (alokasi node)" }, { status: 400 });
 
   // Server baru masuk ke node yang diminta; kosong = node lokal.
   const nodeId = body.node_id ? Number(body.node_id) : null;
   if (nodeId && !dbGetNode(nodeId)) return NextResponse.json({ error: "node tidak ada" }, { status: 404 });
+  // Port dan subdomain tidak wajib: kosong = ambil dari rentang port node +
+  // subdomain otomatis (lihat dbInsertWingsServer).
+  const port = body.port ? Math.floor(body.port) : 0;
+  if (port && (port < 1 || port > 65535)) return NextResponse.json({ error: "port harus 1–65535" }, { status: 400 });
+  if (port) {
+    const taken = dbListWingsServers().some(
+      (s) => (s.node_id ?? 1) === (nodeId ?? 1) && (s.allocation_port === port || s.public_port === port),
+    );
+    if (taken) return NextResponse.json({ error: `port ${port} sudah dipakai server lain di node ini` }, { status: 400 });
+  }
 
-  const uuid = dbInsertWingsServer({
-    egg_id: body.egg_id,
-    name: body.name,
-    image,
-    memory_mb: memory,
-    disk_mb: body.disk_mb ?? 0,
-    cpu_percent: body.cpu_percent ?? 0,
-    allocation_ip: body.ip ?? "0.0.0.0",
-    allocation_port: port,
-    node_id: nodeId,
-    public_port: body.public_port ? Math.floor(body.public_port) : null,
-    owner_id: body.owner_id ?? null,
-    env: body.env ?? {},
-    skip_install: Boolean(body.skip_install),
-  });
+  if (body.public_port) {
+    const pp = Math.floor(Number(body.public_port));
+    if (!Number.isFinite(pp) || pp < 1 || pp > 65535) return NextResponse.json({ error: "port publik harus 1–65535" }, { status: 400 });
+    if (dbUsedPublicPorts(undefined, nodeId).includes(pp)) return NextResponse.json({ error: `port publik ${pp} sudah dipakai server lain di node ini` }, { status: 400 });
+  }
+
+  let uuid: string;
+  try {
+    uuid = dbInsertWingsServer({
+      egg_id: body.egg_id,
+      name: body.name,
+      image,
+      memory_mb: memory,
+      disk_mb: body.disk_mb ?? 0,
+      cpu_percent: body.cpu_percent ?? 0,
+      allocation_ip: body.ip ?? "0.0.0.0",
+      allocation_port: port || undefined,
+      node_id: nodeId,
+      domain: typeof body.domain === "string" ? body.domain.trim().toLowerCase() || null : null,
+      public_port: body.public_port ? Math.floor(body.public_port) : null,
+      owner_id: body.owner_id ?? null,
+      env: body.env ?? {},
+      skip_install: Boolean(body.skip_install),
+    });
+  } catch (e) {
+    // dbInsertWingsServer menghitung port/subdomain sendiri; rentang penuh
+    // adalah kesalahan input admin, bukan 500.
+    return NextResponse.json({ error: (e as Error).message }, { status: 409 });
+  }
 
   // Daftarkan ke Wings lalu tarik config. Gagal di sini = server tetap ada di
   // panel (bisa di-retry), jangan hapus barisnya.
@@ -122,7 +146,12 @@ export async function POST(req: NextRequest) {
     await wingsCreateServer(nodeId, uuid, Boolean(body.start));
     await wingsSyncServer(nodeId, uuid).catch(() => undefined);
     audit("wings.server.create", uuid, "ok", { name: body.name, egg: egg.name });
-    return NextResponse.json({ uuid }, { status: 201 });
+    // Kembalikan alokasi hasil hitung node supaya UI bisa menampilkan langsung.
+    const made = dbFindWingsServer(uuid);
+    return NextResponse.json(
+      { uuid, allocation_port: made?.allocation_port, public_port: made?.public_port, domain: made?.domain, node_id: made?.node_id },
+      { status: 201 },
+    );
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     audit("wings.server.create", uuid, "gagal", { error: msg });

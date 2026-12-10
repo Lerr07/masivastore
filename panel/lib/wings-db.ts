@@ -64,6 +64,8 @@ export function ensureWingsSchema(): void {
       public_host  TEXT NOT NULL DEFAULT '',
       memory_mb    INTEGER NOT NULL DEFAULT 0,
       disk_mb      INTEGER NOT NULL DEFAULT 0,
+      port_start   INTEGER NOT NULL DEFAULT 0,
+      port_end     INTEGER NOT NULL DEFAULT 0,
       created_at   TEXT NOT NULL
     );
   `);
@@ -83,6 +85,11 @@ export function ensureWingsSchema(): void {
   // node_id: mesin mana yang menjalankan server ini. NULL = node lokal (id 1),
   // supaya baris lama tetap jalan tanpa migrasi data.
   if (!cols.includes("node_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN node_id INTEGER");
+  // Rentang port alokasi per node: server baru mengambil port kosong pertama di
+  // dalam rentang ini, jadi admin tak perlu mengetik port tiap membuat server.
+  const ncols = (db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!ncols.includes("port_start")) db.exec("ALTER TABLE nodes ADD COLUMN port_start INTEGER NOT NULL DEFAULT 0");
+  if (!ncols.includes("port_end")) db.exec("ALTER TABLE nodes ADD COLUMN port_end INTEGER NOT NULL DEFAULT 0");
   seedLocalNode();
 }
 
@@ -103,6 +110,9 @@ export type NodeRow = {
   public_host: string;
   memory_mb: number;
   disk_mb: number;
+  /** Rentang port alokasi node; 0 = tidak dibatasi (pakai 25600+). */
+  port_start: number;
+  port_end: number;
 };
 
 /**
@@ -192,6 +202,8 @@ export type NodePatch = Partial<
     | "public_host"
     | "memory_mb"
     | "disk_mb"
+    | "port_start"
+    | "port_end"
   >
 >;
 
@@ -199,8 +211,8 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
   ensureWingsSchema();
   const info = getDb()
     .prepare(
-      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,port_start,port_end,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       input.uuid,
@@ -216,6 +228,8 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
       input.public_host ?? "",
       input.memory_mb ?? 0,
       input.disk_mb ?? 0,
+      input.port_start ?? 0,
+      input.port_end ?? 0,
       new Date().toISOString(),
     );
   return Number(info.lastInsertRowid);
@@ -307,6 +321,50 @@ export function setNodePublicHost(host: string, nodeId?: number | null): void {
 }
 
 /** Hostname lengkap server: <domain server>.<domain dasar node>, atau null. */
+/**
+ * Port kosong pertama di rentang node. Rentang diatur di halaman /node
+ * (port_start..port_end); 0 = mulai 25600 tanpa batas atas.
+ * Port publik (NAT) ikut dipesan supaya tak bentrok dengan bind Wings.
+ */
+export function dbNextFreePort(nodeId?: number | null, exceptUuid?: string): number {
+  ensureWingsSchema();
+  const nid = nodeId ?? dbLocalNode()?.id ?? 1;
+  const n = dbGetNode(nid);
+  const start = n?.port_start && n.port_start > 0 ? n.port_start : 25600;
+  const end = n?.port_end && n.port_end >= start ? n.port_end : 65535;
+  const rows = getDb()
+    .prepare("SELECT allocation_port, public_port FROM wings_servers WHERE COALESCE(node_id,1) = ? AND uuid <> ?")
+    .all(nid, exceptUuid ?? "") as Array<{ allocation_port: number; public_port: number | null }>;
+  const used = new Set<number>();
+  for (const r of rows) {
+    used.add(Number(r.allocation_port));
+    if (r.public_port != null) used.add(Number(r.public_port));
+  }
+  for (let p = start; p <= end; p++) if (!used.has(p)) return p;
+  throw new Error(`rentang port node ${start}-${end} penuh`);
+}
+
+/**
+ * Subdomain otomatis dari nama server: `survival-2` → `survival-2`,
+ * ditambah akhiran angka bila label itu sudah dipakai di node yang sama.
+ * Kosong = node belum punya domain dasar (server hanya host:port).
+ */
+export function dbNextServerDomain(nodeId: number | null | undefined, name: string): string | null {
+  const base = getNodeDomain(nodeId);
+  if (!base) return null;
+  const slug =
+    name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "server";
+  const nid = nodeId ?? dbLocalNode()?.id ?? 1;
+  const used = new Set(
+    (getDb().prepare("SELECT domain FROM wings_servers WHERE COALESCE(node_id,1) = ? AND domain IS NOT NULL").all(nid) as Array<{ domain: string }>).map(
+      (r) => r.domain.toLowerCase().split(".")[0],
+    ),
+  );
+  let label = slug;
+  for (let i = 2; used.has(label); i++) label = `${slug}-${i}`.slice(0, 40);
+  return label;
+}
+
 export function serverHostname(
   srv: Pick<WingsServer, "domain" | "node_id">,
   nodeDomain?: string,
@@ -460,11 +518,14 @@ export type NewWingsServer = {
   cpu_percent?: number;
   io_weight?: number;
   allocation_ip?: string;
-  allocation_port: number;
+  /** Kosong = ambil otomatis dari rentang port node (dbNextFreePort). */
+  allocation_port?: number;
   /** Node yang menjalankan server ini; kosong = node lokal (id 1). */
   node_id?: number | null;
   /** Port publik (NAT). Kosong = sama dengan allocation_port. */
   public_port?: number | null;
+  /** Label subdomain. Kosong = dibuat otomatis dari name (dbNextServerDomain). */
+  domain?: string | null;
   owner_id?: number | null;
   extra_ports?: number[];
   env?: Record<string, string>;
@@ -477,10 +538,14 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   ensureWingsSchema();
   const uuid = randomUUID();
   const now = new Date().toISOString();
+  // Port dan subdomain tidak diketik tangan: diambil dari pengaturan node.
+  const nodeId = input.node_id ?? dbLocalNode()?.id ?? 1;
+  const port = input.allocation_port && input.allocation_port > 0 ? input.allocation_port : dbNextFreePort(nodeId);
+  const domain = input.domain?.trim().toLowerCase() || dbNextServerDomain(nodeId, input.name);
   getDb()
     .prepare(
-      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,node_id,public_port,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,node_id,public_port,domain,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       uuid,
@@ -496,9 +561,10 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       input.cpu_percent ?? 0,
       input.io_weight ?? 500,
       input.allocation_ip ?? "0.0.0.0",
-      input.allocation_port,
-      input.node_id ?? dbLocalNode()?.id ?? 1,
+      port,
+      nodeId,
       input.public_port ?? null,
+      domain,
       input.owner_id ?? null,
       JSON.stringify(input.extra_ports ?? []),
       JSON.stringify(input.env ?? {}),

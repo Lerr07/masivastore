@@ -31,6 +31,8 @@ type Sys = {
   token_id_masked: string | null;
   domain: string;
   public_host: string;
+  port_start: number;
+  port_end: number;
   dns: { domain: string; addresses: string[]; error: string | null } | null;
   wings_error: string | null;
   host: { hostname: string; platform: string; arch: string; cpu_count: number; uptime_s: number };
@@ -51,6 +53,8 @@ type NodeRow = {
   behind_proxy: boolean;
   domain: string;
   public_host: string;
+  port_start: number;
+  port_end: number;
   token_id_masked: string | null;
   configured: boolean;
 };
@@ -65,7 +69,17 @@ function uptime(s: number): string {
   return d > 0 ? `${d}h ${h}j` : `${h} jam`;
 }
 
-const emptyNew = { name: "", fqdn: "", scheme: "http", daemon_port: "8080", sftp_port: "2022", domain: "", public_host: "" };
+const emptyNew = {
+  name: "",
+  fqdn: "",
+  scheme: "http",
+  daemon_port: "8080",
+  sftp_port: "2022",
+  domain: "",
+  public_host: "",
+  port_start: "25600",
+  port_end: "25700",
+};
 
 export default function NodePage() {
   const { show } = useToast();
@@ -75,6 +89,8 @@ export default function NodePage() {
   const [error, setError] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
   const [publicHost, setPublicHost] = useState("");
+  const [portStart, setPortStart] = useState("");
+  const [portEnd, setPortEnd] = useState("");
   const [saving, setSaving] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [form, setForm] = useState(emptyNew);
@@ -108,6 +124,8 @@ export default function NodePage() {
       setSelected(j.node.id);
       setDomain(j.domain ?? "");
       setPublicHost(j.public_host ?? "");
+      setPortStart(j.port_start ? String(j.port_start) : "");
+      setPortEnd(j.port_end ? String(j.port_end) : "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -126,7 +144,13 @@ export default function NodePage() {
       const res = await fetch("/api/wings/system", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ node: selected, domain, public_host: publicHost }),
+        body: JSON.stringify({
+          node: selected,
+          domain,
+          public_host: publicHost,
+          port_start: Number(portStart) || 0,
+          port_end: Number(portEnd) || 0,
+        }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -153,6 +177,8 @@ export default function NodePage() {
           sftp_port: Number(form.sftp_port) || 2022,
           domain: form.domain,
           public_host: form.public_host,
+          port_start: Number(form.port_start) || 0,
+          port_end: Number(form.port_end) || 0,
         }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string; node?: NodeRow };
@@ -346,6 +372,28 @@ export default function NodePage() {
                       aria-label="Domain dasar node"
                     />
                   </label>
+                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                    <label>
+                      <span className="hint">Port alokasi awal</span>
+                      <input
+                        value={portStart}
+                        onChange={(e) => setPortStart(e.target.value.replace(/\D/g, ""))}
+                        placeholder="25600"
+                        style={{ width: 130 }}
+                        aria-label="Port alokasi awal"
+                      />
+                    </label>
+                    <label>
+                      <span className="hint">Port alokasi akhir</span>
+                      <input
+                        value={portEnd}
+                        onChange={(e) => setPortEnd(e.target.value.replace(/\D/g, ""))}
+                        placeholder="25700"
+                        style={{ width: 130 }}
+                        aria-label="Port alokasi akhir"
+                      />
+                    </label>
+                  </div>
                   <div>
                     <button type="submit" className="p" disabled={saving}>
                       {saving ? "menyimpan…" : "Simpan"}
@@ -354,6 +402,12 @@ export default function NodePage() {
                 </div>
               </form>
               <p className="hint" style={{ margin: "10px 0 0" }}>
+                <b>Rentang port</b> = kolam alokasi node ini. Server baru otomatis dapat port kosong
+                pertama di rentang itu (kosongkan = 25600–65535) dan subdomain otomatis dari nama
+                server (<span className="mono">survival-2</span> →{" "}
+                <span className="mono">survival-2.&lt;domain&gt;</span>).
+              </p>
+              <p className="hint" style={{ margin: "6px 0 0" }}>
                 Host publik dipakai untuk alamat tanpa subdomain (<span className="mono">host:port</span>) — isi IP VPS
                 kalau node di balik NAT. Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span>{" "}
                 (subdomain diatur per server di tab Startup). Domain ini butuh <b>A record</b> ke host publik, dan tiap
@@ -489,6 +543,24 @@ export default function NodePage() {
                 className="mono"
               />
             </label>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <label>
+                <span className="hint">Port alokasi awal</span>
+                <input
+                  value={form.port_start}
+                  onChange={(e) => setForm({ ...form, port_start: e.target.value.replace(/\D/g, "") })}
+                  style={{ width: 130 }}
+                />
+              </label>
+              <label>
+                <span className="hint">Port alokasi akhir</span>
+                <input
+                  value={form.port_end}
+                  onChange={(e) => setForm({ ...form, port_end: e.target.value.replace(/\D/g, "") })}
+                  style={{ width: 130 }}
+                />
+              </label>
+            </div>
             <label>
               <span className="hint">Host publik (opsional — IP yang diketik pemain)</span>
               <input

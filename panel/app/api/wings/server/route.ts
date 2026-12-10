@@ -6,7 +6,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer, dbGetNode, dbUpdateWingsServer, dbUsedPublicPorts } from "@/lib/wings-db";
+import { dbFindWingsServer, dbGetNode, dbUpdateWingsServer, dbUsedPublicPorts, serverAddress } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { wingsReinstallServer, wingsSyncServer } from "@/lib/wings-client";
 import { loaderOf, softwareOf } from "@/lib/mcKind";
@@ -58,6 +58,7 @@ export async function GET(req: NextRequest) {
     mc_version: (srv.env ?? {})[vKey] ?? "",
     node_id: srv.node_id,
     node: dbGetNode(srv.node_id ?? 1)?.name ?? "—",
+    hostname: serverAddress(srv).hostname,
     can_manage: isOwner(me),
     can_write: canWrite(me, srv),
   });

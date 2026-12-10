@@ -17,6 +17,7 @@ import {
   dbListNodes,
   dbListWingsServers,
   dbLocalNode,
+  dbUpdateNode,
   getNodeConfig,
   getNodeDomain,
   getNodePublicHost,
@@ -119,7 +120,7 @@ export async function PATCH(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return NextResponse.json({ error: "hanya owner" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { node?: number; domain?: string; public_host?: string };
+  const body = (await req.json().catch(() => ({}))) as { node?: number; domain?: string; public_host?: string; port_start?: number; port_end?: number };
   const node = (body.node ? dbGetNode(Number(body.node)) : null) ?? dbLocalNode();
   if (!node) return NextResponse.json({ error: "belum ada node" }, { status: 409 });
 
@@ -133,8 +134,19 @@ export async function PATCH(req: NextRequest) {
     setNodePublicHost(host, node.id);
     audit("wings.node.publichost", "node", "ok", { host, node: node.id });
   }
+  if (body.port_start !== undefined || body.port_end !== undefined) {
+    const start = Math.floor(Number(body.port_start) || 0);
+    const end = Math.floor(Number(body.port_end) || 0);
+    for (const v of [start, end]) {
+      if (v && (v < 1 || v > 65535)) return NextResponse.json({ error: "port harus 1–65535" }, { status: 400 });
+    }
+    if (start && end && end < start) return NextResponse.json({ error: "port akhir harus ≥ port awal" }, { status: 400 });
+    dbUpdateNode(node.id, { port_start: start, port_end: end });
+    audit("wings.node.ports", "node", "ok", { start, end, node: node.id });
+  }
   if (body.domain === undefined) {
-    return NextResponse.json({ ok: true, public_host: getNodePublicHost(node.id) });
+    const n = dbGetNode(node.id);
+ return NextResponse.json({ ok: true, public_host: getNodePublicHost(node.id), port_start: n?.port_start ?? 0, port_end: n?.port_end ?? 0 });
   }
   const domain = String(body.domain ?? "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
   if (domain && !DOMAIN_RE.test(domain)) {
@@ -142,7 +154,8 @@ export async function PATCH(req: NextRequest) {
   }
   setNodeDomain(domain, node.id);
   audit("wings.node.domain", "node", "ok", { domain, node: node.id });
-  return NextResponse.json({ ok: true, domain, public_host: getNodePublicHost(node.id) });
+  const n2 = dbGetNode(node.id);
+ return NextResponse.json({ ok: true, domain, public_host: getNodePublicHost(node.id), port_start: n2?.port_start ?? 0, port_end: n2?.port_end ?? 0 });
 }
 
 /** Record SRV yang harus dipasang di DNS supaya pemain tidak perlu menulis port. */
