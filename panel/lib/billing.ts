@@ -187,7 +187,8 @@ export function nextFreePort(): number {
 // ---------- penegakan ----------
 
 export async function suspendServer(uuid: string): Promise<void> {
-  await wingsPower(uuid, "stop").catch(() => undefined);
+  const s = dbFindWingsServer(uuid);
+  await wingsPower(s?.node_id ?? null, uuid, "stop").catch(() => undefined);
   dbUpdateWingsServer(uuid, { suspended: true });
   setSub(uuid, { status: "suspended" });
   audit("billing.suspend", uuid, "ok");
@@ -303,8 +304,8 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
     skip_install: false,
   });
   try {
-    await wingsCreateServer(uuid, true);
-    await wingsSyncServer(uuid).catch(() => undefined);
+    await wingsCreateServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid, true);
+    await wingsSyncServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid).catch(() => undefined);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     dbAddBalance(order.user_id, plan.price_idr, `refund:order#${id}`);

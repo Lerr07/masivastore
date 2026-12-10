@@ -1,6 +1,9 @@
-// GET   /api/wings/system — info node untuk halaman Node (owner saja).
-// PATCH /api/wings/system — atur domain dasar node (dipakai semua server).
+// GET   /api/wings/system?node=N — info mesin + alokasi untuk satu node (owner saja).
+// PATCH /api/wings/system          — atur domain dasar / host publik node.
 // Token tidak pernah dikembalikan.
+//
+// `host`/`memory`/`disk` hanya akurat untuk mesin panel sendiri; node lain
+// dilaporkan lewat Wings /api/system (field `wings`).
 
 import { statfs } from "node:fs/promises";
 import dns from "node:dns/promises";
@@ -8,7 +11,19 @@ import os from "node:os";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbListEggs, dbListWingsServers, getNodeConfig, getNodeDomain, getNodePublicHost, serverAddress, setNodeDomain, setNodePublicHost } from "@/lib/wings-db";
+import {
+  dbGetNode,
+  dbListEggs,
+  dbListNodes,
+  dbListWingsServers,
+  dbLocalNode,
+  getNodeConfig,
+  getNodeDomain,
+  getNodePublicHost,
+  serverAddress,
+  setNodeDomain,
+  setNodePublicHost,
+} from "@/lib/wings-db";
 import { wingsSystemInfo } from "@/lib/wings-client";
 
 export const runtime = "nodejs";
@@ -18,16 +33,21 @@ const DOMAIN_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])
 // Host publik boleh IP mentah (VPS NAT) atau nama domain.
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return NextResponse.json({ error: "hanya owner" }, { status: 403 });
 
+  const nodeId = Number(new URL(req.url).searchParams.get("node")) || null;
+  const node = (nodeId ? dbGetNode(nodeId) : null) ?? dbLocalNode();
+  if (!node) return NextResponse.json({ error: "belum ada node" }, { status: 409 });
   const cfg = getNodeConfig();
+  const isLocal = node.id === (dbLocalNode()?.id ?? 1);
+
   let wings: unknown = null;
   let wingsError: string | null = null;
-  if (cfg) {
+  if (node.token) {
     try {
-      wings = await wingsSystemInfo();
+      wings = await wingsSystemInfo(node.id);
     } catch (e) {
       wingsError = (e as Error).message;
     }
@@ -41,8 +61,8 @@ export async function GET() {
     disk = null;
   }
 
-  const nodeDomain = getNodeDomain();
-  const publicHost = getNodePublicHost();
+  const nodeDomain = getNodeDomain(node.id);
+  const publicHost = getNodePublicHost(node.id);
   // Cek DNS domain dasar sekali: pemain hanya bisa masuk kalau A record-nya
   // menunjuk ke mesin ini. Kegagalan resolve bukan error halaman.
   let dnsCheck: { domain: string; addresses: string[]; error: string | null } | null = null;
@@ -54,25 +74,28 @@ export async function GET() {
     }
   }
 
-  const servers = dbListWingsServers();
+  const servers = dbListWingsServers().filter((s) => (s.node_id ?? dbLocalNode()?.id ?? 1) === node.id);
   return NextResponse.json({
-    configured: Boolean(cfg),
-    node_uuid: cfg?.uuid ?? null,
-    token_id_masked: cfg ? mask(cfg.tokenId) : null,
+    node: { id: node.id, name: node.name, fqdn: node.fqdn, scheme: node.scheme, daemon_port: node.daemon_port },
+    nodes: dbListNodes().map((n) => ({ id: n.id, name: n.name, fqdn: n.fqdn })),
+    is_local: isLocal,
+    configured: Boolean(cfg) && Boolean(node.token),
+    node_uuid: node.uuid,
+    token_id_masked: node.token_id ? mask(node.token_id) : null,
     domain: nodeDomain,
     public_host: publicHost,
     dns: dnsCheck,
     wings,
     wings_error: wingsError,
     host: {
-      hostname: os.hostname(),
-      platform: os.platform(),
-      arch: os.arch(),
-      cpu_count: os.cpus().length,
-      uptime_s: Math.floor(os.uptime()),
+      hostname: isLocal ? os.hostname() : node.fqdn,
+      platform: isLocal ? os.platform() : "—",
+      arch: isLocal ? os.arch() : "—",
+      cpu_count: isLocal ? os.cpus().length : 0,
+      uptime_s: isLocal ? Math.floor(os.uptime()) : 0,
     },
-    memory: { total: os.totalmem(), free: os.freemem() },
-    disk,
+    memory: isLocal ? { total: os.totalmem(), free: os.freemem() } : { total: 0, free: 0 },
+    disk: isLocal ? disk : null,
     counts: { servers: servers.length, eggs: dbListEggs().length },
     allocations: servers.map((s) => {
       const a = serverAddress(s, { nodeDomain, publicHost });
@@ -96,27 +119,30 @@ export async function PATCH(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return NextResponse.json({ error: "hanya owner" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { domain?: string; public_host?: string };
-  // Dua isian node: domain dasar (dipakai semua server) dan host/IP publik
-  // yang diketik pemain. Keduanya opsional — kirim hanya yang berubah.
+  const body = (await req.json().catch(() => ({}))) as { node?: number; domain?: string; public_host?: string };
+  const node = (body.node ? dbGetNode(Number(body.node)) : null) ?? dbLocalNode();
+  if (!node) return NextResponse.json({ error: "belum ada node" }, { status: 409 });
+
+  // Dua isian node: domain dasar (dipakai semua server di node itu) dan host/IP
+  // publik yang diketik pemain. Keduanya opsional — kirim hanya yang berubah.
   if (body.public_host !== undefined) {
     const host = String(body.public_host ?? "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
     if (host && !HOST_RE.test(host)) {
       return NextResponse.json({ error: "host publik tidak valid — contoh: 173.212.202.60 atau play.masivastore.my.id" }, { status: 400 });
     }
-    setNodePublicHost(host);
-    audit("wings.node.publichost", "node", "ok", { host });
+    setNodePublicHost(host, node.id);
+    audit("wings.node.publichost", "node", "ok", { host, node: node.id });
   }
   if (body.domain === undefined) {
-    return NextResponse.json({ ok: true, public_host: getNodePublicHost() });
+    return NextResponse.json({ ok: true, public_host: getNodePublicHost(node.id) });
   }
   const domain = String(body.domain ?? "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
   if (domain && !DOMAIN_RE.test(domain)) {
     return NextResponse.json({ error: "domain tidak valid — contoh: play.masivastore.my.id" }, { status: 400 });
   }
-  setNodeDomain(domain);
-  audit("wings.node.domain", "node", "ok", { domain });
-  return NextResponse.json({ ok: true, domain, public_host: getNodePublicHost() });
+  setNodeDomain(domain, node.id);
+  audit("wings.node.domain", "node", "ok", { domain, node: node.id });
+  return NextResponse.json({ ok: true, domain, public_host: getNodePublicHost(node.id) });
 }
 
 /** Record SRV yang harus dipasang di DNS supaya pemain tidak perlu menulis port. */

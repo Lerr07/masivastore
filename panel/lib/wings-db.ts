@@ -49,6 +49,23 @@ export function ensureWingsSchema(): void {
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS nodes (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid         TEXT NOT NULL UNIQUE,
+      name         TEXT NOT NULL,
+      fqdn         TEXT NOT NULL,
+      scheme       TEXT NOT NULL DEFAULT 'http',
+      daemon_port  INTEGER NOT NULL DEFAULT 8080,
+      sftp_port    INTEGER NOT NULL DEFAULT 2022,
+      behind_proxy INTEGER NOT NULL DEFAULT 0,
+      token_id     TEXT NOT NULL DEFAULT '',
+      token        TEXT NOT NULL DEFAULT '',
+      domain       TEXT NOT NULL DEFAULT '',
+      public_host  TEXT NOT NULL DEFAULT '',
+      memory_mb    INTEGER NOT NULL DEFAULT 0,
+      disk_mb      INTEGER NOT NULL DEFAULT 0,
+      created_at   TEXT NOT NULL
+    );
   `);
   // Migrasi ringan: kolom baru ditambahkan kalau DB lama belum punya.
   const cols = (db.prepare("PRAGMA table_info(wings_servers)").all() as Array<{ name: string }>).map((c) => c.name);
@@ -63,77 +80,242 @@ export function ensureWingsSchema(): void {
   // allocation_port (internal) sementara router meneruskan public_port → internal.
   // NULL/kosong = pakai allocation_port apa adanya.
   if (!cols.includes("public_port")) db.exec("ALTER TABLE wings_servers ADD COLUMN public_port INTEGER");
+  // node_id: mesin mana yang menjalankan server ini. NULL = node lokal (id 1),
+  // supaya baris lama tetap jalan tanpa migrasi data.
+  if (!cols.includes("node_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN node_id INTEGER");
+  seedLocalNode();
 }
 
-// ---------- node_config (token Wings) ----------
+// ---------- nodes ----------
+
+export type NodeRow = {
+  id: number;
+  uuid: string;
+  name: string;
+  fqdn: string;
+  scheme: string;
+  daemon_port: number;
+  sftp_port: number;
+  behind_proxy: number;
+  token_id: string;
+  token: string;
+  domain: string;
+  public_host: string;
+  memory_mb: number;
+  disk_mb: number;
+};
+
+/**
+ * Node lokal (id 1) diisi dari `node_config` lama supaya instalasi yang sudah
+ * jalan tidak berubah perilaku: token, domain, dan host publik tetap sama.
+ */
+function seedLocalNode(): void {
+  const db = getDb();
+  const has = db.prepare("SELECT COUNT(*) AS n FROM nodes").get() as { n: number };
+  if (Number(has.n) > 0) return;
+  const m = new Map(
+    (db.prepare("SELECT key, value FROM node_config").all() as Array<{ key: string; value: string }>).map((r) => [
+      r.key,
+      r.value,
+    ]),
+  );
+  // WINGS_URL lama (mis. http://127.0.0.1:8080) jadi fqdn node pertama.
+  const url = process.env.WINGS_URL ?? "http://127.0.0.1:8080";
+  let host = "127.0.0.1";
+  let port = 8080;
+  try {
+    const u = new URL(url);
+    host = u.hostname;
+    port = Number(u.port) || 8080;
+  } catch {
+    /* biarkan default */
+  }
+  db.prepare(
+    `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,token_id,token,domain,public_host,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    m.get("uuid") ?? randomUUID(),
+    "lokal",
+    host,
+    url.startsWith("https") ? "https" : "http",
+    port,
+    2022,
+    m.get("token_id") ?? "",
+    m.get("token") ?? "",
+    m.get("domain") ?? "",
+    m.get("public_host") ?? "",
+    new Date().toISOString(),
+  );
+}
+
+export function dbListNodes(): NodeRow[] {
+  ensureWingsSchema();
+  return getDb().prepare("SELECT * FROM nodes ORDER BY id").all() as NodeRow[];
+}
+
+export function dbGetNode(id: number): NodeRow | null {
+  ensureWingsSchema();
+  return (getDb().prepare("SELECT * FROM nodes WHERE id = ?").get(id) as NodeRow | undefined) ?? null;
+}
+
+/** Node pertama — dipakai kalau baris server belum punya node_id. */
+export function dbLocalNode(): NodeRow | null {
+  return dbListNodes()[0] ?? null;
+}
+
+/** Cari node dari header Wings→panel (`<token_id>.<token>`); null bila tak cocok. */
+export function dbNodeByToken(header: string | null): NodeRow | null {
+  if (!header?.startsWith("Bearer ")) return null;
+  const got = header.slice(7).trim();
+  for (const n of dbListNodes()) {
+    const want = `${n.token_id}.${n.token}`;
+    if (got.length !== want.length) continue;
+    let diff = 0;
+    for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ want.charCodeAt(i);
+    if (diff === 0) return n;
+  }
+  return null;
+}
+
+export type NodePatch = Partial<
+  Pick<
+    NodeRow,
+    | "name"
+    | "fqdn"
+    | "scheme"
+    | "daemon_port"
+    | "sftp_port"
+    | "behind_proxy"
+    | "token_id"
+    | "token"
+    | "domain"
+    | "public_host"
+    | "memory_mb"
+    | "disk_mb"
+  >
+>;
+
+export function dbInsertNode(input: { uuid: string; name: string; fqdn: string } & NodePatch): number {
+  ensureWingsSchema();
+  const info = getDb()
+    .prepare(
+      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .run(
+      input.uuid,
+      input.name,
+      input.fqdn,
+      input.scheme ?? "http",
+      input.daemon_port ?? 8080,
+      input.sftp_port ?? 2022,
+      input.behind_proxy ?? 0,
+      input.token_id ?? "",
+      input.token ?? "",
+      input.domain ?? "",
+      input.public_host ?? "",
+      input.memory_mb ?? 0,
+      input.disk_mb ?? 0,
+      new Date().toISOString(),
+    );
+  return Number(info.lastInsertRowid);
+}
+
+export function dbUpdateNode(id: number, patch: NodePatch): boolean {
+  ensureWingsSchema();
+  const sets: string[] = [];
+  const args: (string | number)[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    sets.push(`${k} = ?`);
+    args.push(v as string | number);
+  }
+  if (!sets.length) return false;
+  args.push(id);
+  const info = getDb().prepare(`UPDATE nodes SET ${sets.join(", ")} WHERE id = ?`).run(...args);
+  return Number(info.changes) > 0;
+}
+
+/** Hapus node; server di node itu harus sudah kosong. */
+export function dbDeleteNode(id: number): { ok: boolean; reason?: string } {
+  ensureWingsSchema();
+  const used = getDb()
+    .prepare("SELECT COUNT(*) AS n FROM wings_servers WHERE COALESCE(node_id, 1) = ?")
+    .get(id) as { n: number };
+  if (Number(used.n) > 0) return { ok: false, reason: `masih ada ${used.n} server di node ini` };
+  getDb().prepare("DELETE FROM nodes WHERE id = ?").run(id);
+  return { ok: true };
+}
+
+// ---------- node_config (kompat: token node pertama) ----------
 
 export type NodeConfig = { tokenId: string; token: string; uuid: string };
 
+/** Token node pertama. Dipertahankan untuk pemanggil lama; kode baru pakai dbGetNode. */
 export function getNodeConfig(): NodeConfig | null {
-  ensureWingsSchema();
-  const rows = getDb()
-    .prepare("SELECT key, value FROM node_config WHERE key IN ('token_id','token','uuid')")
-    .all() as Array<{ key: string; value: string }>;
-  const m = new Map(rows.map((r) => [r.key, r.value]));
-  if (!m.get("token") || !m.get("token_id")) return null;
-  return { tokenId: m.get("token_id")!, token: m.get("token")!, uuid: m.get("uuid") ?? "" };
+  const n = dbLocalNode();
+  if (!n?.token || !n?.token_id) return null;
+  return { tokenId: n.token_id, token: n.token, uuid: n.uuid };
 }
 
 export function setNodeConfig(cfg: NodeConfig): void {
   ensureWingsSchema();
-  const up = getDb().prepare("INSERT INTO node_config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
-  up.run("token_id", cfg.tokenId);
-  up.run("token", cfg.token);
-  up.run("uuid", cfg.uuid);
+  const n = dbLocalNode();
+  if (n) {
+    dbUpdateNode(n.id, { token_id: cfg.tokenId, token: cfg.token, ...(cfg.uuid ? { uuid: cfg.uuid } : {}) });
+  }
 }
 
 /** Domain dasar node (mis. "play.masivastore.my.id"); "" bila belum diatur. */
-export function getNodeDomain(): string {
-  ensureWingsSchema();
-  const row = getDb().prepare("SELECT value FROM node_config WHERE key = 'domain'").get() as { value: string } | undefined;
-  return (row?.value ?? "").trim().toLowerCase();
+export function getNodeDomain(nodeId?: number | null): string {
+  const n = nodeId ? dbGetNode(nodeId) : dbLocalNode();
+  return (n?.domain ?? "").trim().toLowerCase();
 }
 
 /** IP/host publik node yang dilihat pemain (mis. IP VPS di balik NAT). */
-export function getNodePublicHost(): string {
-  ensureWingsSchema();
-  const row = getDb().prepare("SELECT value FROM node_config WHERE key = 'public_host'").get() as
-    | { value: string }
-    | undefined;
-  return (row?.value ?? "").trim();
+export function getNodePublicHost(nodeId?: number | null): string {
+  const n = nodeId ? dbGetNode(nodeId) : dbLocalNode();
+  return (n?.public_host ?? "").trim();
 }
 
-/** Port publik yang sudah dipakai server lain — untuk cegah bentrok di panel. */
-export function dbUsedPublicPorts(exceptUuid?: string): number[] {
+/**
+ * Port publik yang sudah dipakai server lain di node yang sama. Port boleh
+ * sama antar node — router tiap mesin punya ruang portnya sendiri.
+ */
+export function dbUsedPublicPorts(exceptUuid?: string, nodeId?: number | null): number[] {
   ensureWingsSchema();
+  const nid = nodeId ?? dbLocalNode()?.id ?? 1;
+  const sql =
+    "SELECT public_port FROM wings_servers WHERE public_port IS NOT NULL AND COALESCE(node_id,1) = ?" +
+    (exceptUuid ? " AND uuid <> ?" : "");
   const rows = (
     exceptUuid
-      ? getDb().prepare("SELECT public_port FROM wings_servers WHERE public_port IS NOT NULL AND uuid <> ?").all(exceptUuid)
-      : getDb().prepare("SELECT public_port FROM wings_servers WHERE public_port IS NOT NULL").all()
+      ? getDb().prepare(sql).all(nid, exceptUuid)
+      : getDb().prepare(sql).all(nid)
   ) as Array<{ public_port: number }>;
   return rows.map((r) => Number(r.public_port));
 }
 
-export function setNodeDomain(domain: string): void {
-  ensureWingsSchema();
-  getDb()
-    .prepare("INSERT INTO node_config(key,value) VALUES('domain',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-    .run(domain.trim().toLowerCase());
+export function setNodeDomain(domain: string, nodeId?: number | null): void {
+  const n = nodeId ? dbGetNode(nodeId) : dbLocalNode();
+  if (n) dbUpdateNode(n.id, { domain: domain.trim().toLowerCase() });
 }
 
-export function setNodePublicHost(host: string): void {
-  ensureWingsSchema();
-  getDb()
-    .prepare("INSERT INTO node_config(key,value) VALUES('public_host',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-    .run(host.trim());
+export function setNodePublicHost(host: string, nodeId?: number | null): void {
+  const n = nodeId ? dbGetNode(nodeId) : dbLocalNode();
+  if (n) dbUpdateNode(n.id, { public_host: host.trim() });
 }
 
 /** Hostname lengkap server: <domain server>.<domain dasar node>, atau null. */
-export function serverHostname(srv: Pick<WingsServer, "domain">, nodeDomain = getNodeDomain()): string | null {
+export function serverHostname(
+  srv: Pick<WingsServer, "domain" | "node_id">,
+  nodeDomain?: string,
+): string | null {
   const label = (srv.domain ?? "").trim().toLowerCase();
   if (!label) return null;
   if (label.includes(".")) return label;
-  return nodeDomain ? `${label}.${nodeDomain}` : null;
+  const base = nodeDomain ?? getNodeDomain(srv.node_id);
+  return base ? `${label}.${base}` : null;
 }
 
 /**
@@ -142,11 +324,11 @@ export function serverHostname(srv: Pick<WingsServer, "domain">, nodeDomain = ge
  * keterangan admin.
  */
 export function serverAddress(
-  srv: Pick<WingsServer, "domain" | "allocation_port" | "public_port">,
+  srv: Pick<WingsServer, "domain" | "allocation_port" | "public_port" | "node_id">,
   opts: { nodeDomain?: string; publicHost?: string } = {},
 ): { hostname: string | null; host: string; port: number; internalPort: number; domainPort: number | null } {
-  const nodeDomain = opts.nodeDomain ?? getNodeDomain();
-  const publicHost = opts.publicHost ?? getNodePublicHost();
+  const nodeDomain = opts.nodeDomain ?? getNodeDomain(srv.node_id);
+  const publicHost = opts.publicHost ?? getNodePublicHost(srv.node_id);
   const hostname = serverHostname(srv, nodeDomain);
   const internalPort = srv.allocation_port;
   const port = srv.public_port ?? internalPort;
@@ -203,6 +385,7 @@ type WsRow = {
   allocation_ip: string;
   allocation_port: number;
   public_port?: number | null;
+  node_id?: number | null;
   domain?: string | null;
   owner_id?: number | null;
   extra_ports: string;
@@ -228,6 +411,7 @@ function rowToWingsServer(r: WsRow, egg: EggRecord): WingsServer {
     allocation_ip: r.allocation_ip,
     allocation_port: r.allocation_port,
     public_port: r.public_port ?? null,
+    node_id: r.node_id ?? null,
     domain: r.domain ?? null,
     owner_id: r.owner_id ?? null,
     extra_ports: JSON.parse(r.extra_ports || "[]") as number[],
@@ -277,6 +461,8 @@ export type NewWingsServer = {
   io_weight?: number;
   allocation_ip?: string;
   allocation_port: number;
+  /** Node yang menjalankan server ini; kosong = node lokal (id 1). */
+  node_id?: number | null;
   /** Port publik (NAT). Kosong = sama dengan allocation_port. */
   public_port?: number | null;
   owner_id?: number | null;
@@ -293,8 +479,8 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   const now = new Date().toISOString();
   getDb()
     .prepare(
-      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,public_port,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,node_id,public_port,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       uuid,
@@ -311,6 +497,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       input.io_weight ?? 500,
       input.allocation_ip ?? "0.0.0.0",
       input.allocation_port,
+      input.node_id ?? dbLocalNode()?.id ?? 1,
       input.public_port ?? null,
       input.owner_id ?? null,
       JSON.stringify(input.extra_ports ?? []),
@@ -341,6 +528,7 @@ export type WingsServerPatch = {
   cpu_percent?: number;
   allocation_port?: number;
   public_port?: number | null;
+  node_id?: number | null;
   domain?: string | null;
   owner_id?: number | null;
   suspended?: boolean;
@@ -365,6 +553,7 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
   if (patch.cpu_percent !== undefined) put("cpu_percent", patch.cpu_percent);
   if (patch.allocation_port !== undefined) put("allocation_port", patch.allocation_port);
   if (patch.public_port !== undefined) put("public_port", patch.public_port);
+  if (patch.node_id !== undefined) put("node_id", patch.node_id);
   if (patch.domain !== undefined) put("domain", patch.domain);
   if (patch.owner_id !== undefined) put("owner_id", patch.owner_id);
   if (patch.suspended !== undefined) put("suspended", patch.suspended ? 1 : 0);

@@ -88,7 +88,7 @@ async function runJob(job: ScheduleRow): Promise<string | null> {
       case "start":
       case "stop":
       case "restart":
-        await wingsPower(job.server_id, job.action);
+        await wingsPower(srv?.node_id ?? null, job.server_id, job.action);
         return null;
       default:
         return `aksi tidak dikenal: ${job.action}`;

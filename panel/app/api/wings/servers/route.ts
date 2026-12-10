@@ -5,7 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbGetEgg, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
+import { dbGetEgg, dbGetNode, dbListNodes, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { renderStartup } from "@/lib/wings";
 import { isSuspended } from "@/lib/billing";
@@ -28,12 +28,13 @@ export async function GET() {
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   // Klien hanya melihat servernya sendiri; admin melihat semua.
   const servers = dbListWingsServers().filter((s) => canAccess(me, s));
+  const nodeNames = new Map(dbListNodes().map((n) => [n.id, n.name] as const));
   const rows = await Promise.all(
     servers.map(async (srv) => {
       let state: string | null = null;
       try {
         const s = await Promise.race([
-          wingsServerState(srv.uuid),
+          wingsServerState(srv.node_id, srv.uuid),
           new Promise<null>((r) => setTimeout(() => r(null), STATE_TIMEOUT_MS)),
         ]);
         state = s ? s.state : null;
@@ -52,6 +53,8 @@ export async function GET() {
         install_status: srv.status,
         domain: srv.domain,
         owner_id: srv.owner_id,
+        node_id: srv.node_id,
+        node: nodeNames.get(srv.node_id ?? 1) ?? "—",
         can_manage: isOwner(me),
       };
     }),
@@ -72,6 +75,7 @@ export async function POST(req: NextRequest) {
     port?: number;
     ip?: string;
     public_port?: number | null;
+    node_id?: number | null;
     env?: Record<string, string>;
     image?: string;
     start?: boolean;
@@ -92,6 +96,10 @@ export async function POST(req: NextRequest) {
   const port = body.port ?? 0;
   if (!port) return NextResponse.json({ error: "port wajib (alokasi node)" }, { status: 400 });
 
+  // Server baru masuk ke node yang diminta; kosong = node lokal.
+  const nodeId = body.node_id ? Number(body.node_id) : null;
+  if (nodeId && !dbGetNode(nodeId)) return NextResponse.json({ error: "node tidak ada" }, { status: 404 });
+
   const uuid = dbInsertWingsServer({
     egg_id: body.egg_id,
     name: body.name,
@@ -101,6 +109,7 @@ export async function POST(req: NextRequest) {
     cpu_percent: body.cpu_percent ?? 0,
     allocation_ip: body.ip ?? "0.0.0.0",
     allocation_port: port,
+    node_id: nodeId,
     public_port: body.public_port ? Math.floor(body.public_port) : null,
     owner_id: body.owner_id ?? null,
     env: body.env ?? {},
@@ -110,8 +119,8 @@ export async function POST(req: NextRequest) {
   // Daftarkan ke Wings lalu tarik config. Gagal di sini = server tetap ada di
   // panel (bisa di-retry), jangan hapus barisnya.
   try {
-    await wingsCreateServer(uuid, Boolean(body.start));
-    await wingsSyncServer(uuid).catch(() => undefined);
+    await wingsCreateServer(nodeId, uuid, Boolean(body.start));
+    await wingsSyncServer(nodeId, uuid).catch(() => undefined);
     audit("wings.server.create", uuid, "ok", { name: body.name, egg: egg.name });
     return NextResponse.json({ uuid }, { status: 201 });
   } catch (e) {
@@ -136,7 +145,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    await wingsPower(body.uuid, body.action);
+    await wingsPower(srv.node_id, body.uuid, body.action);
     audit(`wings.server.${body.action}`, body.uuid, "ok");
     return NextResponse.json({ ok: true });
   } catch (e) {
@@ -154,8 +163,10 @@ export async function DELETE(req: NextRequest) {
 
   // Hapus di Wings dulu (container + volume). Kalau Wings gagal, baris panel
   // tetap disimpan supaya tidak ada container yatim tanpa jejak.
+  const del = dbFindWingsServer(uuid);
+  const delNode = del?.node_id ?? null;
   try {
-    await wingsDeleteServer(uuid).catch(() => undefined);
+    await wingsDeleteServer(delNode, uuid).catch(() => undefined);
   } catch {
     /* Wings mungkin sudah tidak punya server ini */
   }

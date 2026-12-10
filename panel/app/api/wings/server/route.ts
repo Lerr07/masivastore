@@ -6,7 +6,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer, dbUpdateWingsServer, dbUsedPublicPorts } from "@/lib/wings-db";
+import { dbFindWingsServer, dbGetNode, dbUpdateWingsServer, dbUsedPublicPorts } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { wingsReinstallServer, wingsSyncServer } from "@/lib/wings-client";
 import { loaderOf, softwareOf } from "@/lib/mcKind";
@@ -56,6 +56,8 @@ export async function GET(req: NextRequest) {
     software: softwareOf(hay),
     version_key: vKey,
     mc_version: (srv.env ?? {})[vKey] ?? "",
+    node_id: srv.node_id,
+    node: dbGetNode(srv.node_id ?? 1)?.name ?? "—",
     can_manage: isOwner(me),
     can_write: canWrite(me, srv),
   });
@@ -123,7 +125,7 @@ export async function PATCH(req: NextRequest) {
     } else {
       const p = Math.floor(Number(raw));
       if (!Number.isFinite(p) || p < 1 || p > 65535) return err("port publik harus 1–65535");
-      const used = dbUsedPublicPorts(body.uuid);
+      const used = dbUsedPublicPorts(body.uuid, srv.node_id);
       if (used.includes(p)) return err(`port publik ${p} sudah dipakai server lain`);
       patch.public_port = p;
     }
@@ -139,7 +141,7 @@ export async function PATCH(req: NextRequest) {
   dbUpdateWingsServer(body.uuid, patch);
   // Beritahu Wings config berubah (start berikutnya memakai nilai baru).
   try {
-    await wingsSyncServer(body.uuid);
+    await wingsSyncServer(srv.node_id, body.uuid);
   } catch {
     /* Wings mungkin offline; baris panel tetap sumber kebenaran */
   }
@@ -148,7 +150,7 @@ export async function PATCH(req: NextRequest) {
   let reinstalling = false;
   if (body.reinstall) {
     try {
-      await wingsReinstallServer(body.uuid);
+      await wingsReinstallServer(srv.node_id, body.uuid);
       reinstalling = true;
     } catch (e) {
       audit("wings.server.reinstall", body.uuid, "gagal", { error: (e as Error).message });

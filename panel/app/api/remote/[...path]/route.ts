@@ -23,20 +23,29 @@ import { audit, getDb } from "@/lib/db";
 import {
   dbFindWingsServer,
   dbListWingsServers,
+  dbLocalNode,
+  dbNodeByToken,
   dbSetInstallStatus,
   ensureWingsSchema,
-  getNodeConfig,
+  type NodeRow,
 } from "@/lib/wings-db";
-import { buildInstallScript, buildProcessConfiguration, buildSettings, verifyNodeAuth, type WingsServer } from "@/lib/wings";
+import { buildInstallScript, buildProcessConfiguration, buildSettings, type WingsServer } from "@/lib/wings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function node(req: NextRequest) {
-  const cfg = getNodeConfig();
-  if (!cfg) return null;
-  if (!verifyNodeAuth(req.headers.get("authorization"), cfg.tokenId, cfg.token)) return null;
-  return cfg;
+/**
+ * Node pemanggil: cocokkan header `<token_id>.<token>` ke tiap node terdaftar.
+ * Tiap Wings hanya boleh melihat server yang ditugaskan ke node-nya sendiri.
+ */
+function node(req: NextRequest): NodeRow | null {
+  return dbNodeByToken(req.headers.get("authorization"));
+}
+
+/** Server hanya boleh disentuh kalau memang milik node pemanggil. */
+function ownNode(srv: WingsServer | null, n: NodeRow): WingsServer | null {
+  if (!srv) return null;
+  return (srv.node_id ?? dbLocalNode()?.id ?? 1) === n.id ? srv : null;
 }
 
 function serverJson(srv: WingsServer) {
@@ -52,15 +61,16 @@ const forbidden = () => NextResponse.json({ errors: [{ code: "Forbidden", status
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path?: string[] }> }) {
   ensureWingsSchema();
-  if (!node(req)) return forbidden();
+  const n = node(req);
+  if (!n) return forbidden();
   const path = (await ctx.params).path ?? [];
   const url = new URL(req.url);
   const page = Math.max(0, Number(url.searchParams.get("page") ?? 0));
   const perPage = Math.min(200, Math.max(1, Number(url.searchParams.get("per_page") ?? 50)));
 
-  // GET /servers — daftar semua server di node ini.
+  // GET /servers — daftar server di node ini saja.
   if (path.length === 1 && path[0] === "servers") {
-    const all = dbListWingsServers();
+    const all = dbListWingsServers().filter((s) => (s.node_id ?? dbLocalNode()?.id ?? 1) === n.id);
     const from = page * perPage;
     const slice = all.slice(from, from + perPage);
     return NextResponse.json({
@@ -78,13 +88,13 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path?: stri
 
   // GET /servers/{uuid}
   if (path.length === 2 && path[0] === "servers") {
-    const srv = dbFindWingsServer(path[1]);
+    const srv = ownNode(dbFindWingsServer(path[1]), n);
     return srv ? NextResponse.json(serverJson(srv)) : notFound();
   }
 
   // GET /servers/{uuid}/install
   if (path.length === 3 && path[0] === "servers" && path[2] === "install") {
-    const srv = dbFindWingsServer(path[1]);
+    const srv = ownNode(dbFindWingsServer(path[1]), n);
     return srv ? NextResponse.json(buildInstallScript(srv)) : notFound();
   }
 
@@ -103,20 +113,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path?: stri
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ path?: string[] }> }) {
   ensureWingsSchema();
-  if (!node(req)) return forbidden();
+  const n = node(req);
+  if (!n) return forbidden();
   const path = (await ctx.params).path ?? [];
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
   // POST /servers/reset — Wings selesai boot, bersihkan status macet.
   if (path.length === 2 && path[0] === "servers" && path[1] === "reset") {
-    getDb().exec("UPDATE wings_servers SET install_status = NULL WHERE install_status IN ('install_failed','reinstall_failed')");
+    getDb().exec(
+      `UPDATE wings_servers SET install_status = NULL WHERE install_status IN ('install_failed','reinstall_failed') AND COALESCE(node_id,1) = ${n.id}`,
+    );
     return new NextResponse(null, { status: 204 });
   }
 
   // POST /servers/{uuid}/install — hasil install dari Wings.
   if (path.length === 3 && path[0] === "servers" && path[2] === "install") {
     const uuid = path[1];
-    if (!dbFindWingsServer(uuid)) return notFound();
+    if (!ownNode(dbFindWingsServer(uuid), n)) return notFound();
     dbSetInstallStatus(uuid, Boolean(body.successful), Boolean(body.reinstall));
     audit(body.successful ? "wings.install.ok" : "wings.install.failed", uuid, body.successful ? "ok" : "gagal", body);
     return new NextResponse(null, { status: 204 });
@@ -124,12 +137,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path?: str
 
   // POST /servers/{uuid}/archive — Wings selesai membuat arsip backup.
   if (path.length === 3 && path[0] === "servers" && path[2] === "archive") {
-    return dbFindWingsServer(path[1]) ? new NextResponse(null, { status: 204 }) : notFound();
+    return ownNode(dbFindWingsServer(path[1]), n) ? new NextResponse(null, { status: 204 }) : notFound();
   }
 
   // POST /servers/{uuid}/transfer/{state}
   if (path.length === 4 && path[0] === "servers" && path[2] === "transfer") {
-    if (!dbFindWingsServer(path[1])) return notFound();
+    if (!ownNode(dbFindWingsServer(path[1]), n)) return notFound();
     audit("wings.transfer", path[1], path[3], body);
     return new NextResponse(null, { status: 204 });
   }
@@ -150,7 +163,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path?: str
   if (path.length === 2 && path[0] === "sftp" && path[1] === "auth") {
     const username = String(body.username ?? "");
     const uuid = username.split(".").slice(-1)[0];
-    const srv = dbFindWingsServer(uuid);
+    const srv = ownNode(dbFindWingsServer(uuid), n);
     if (!srv) {
       return NextResponse.json({ errors: [{ code: "AuthenticationFailed", status: "401", detail: "Kredensial SFTP tidak valid." }] }, { status: 401 });
     }

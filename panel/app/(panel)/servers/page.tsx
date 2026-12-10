@@ -20,6 +20,8 @@ type Row = {
   state: string | null;
   install_status: string | null;
   owner_id: number | null;
+  node_id: number | null;
+  node: string;
   can_manage: boolean;
   domain: string | null;
 };
@@ -59,20 +61,24 @@ export default function ServersPage() {
   const [port, setPort] = useState("");
   const [publicPort, setPublicPort] = useState("");
   const [ownerId, setOwnerId] = useState<number | "">("");
+  const [nodeId, setNodeId] = useState<number | "">("");
+  const [nodes, setNodes] = useState<{ id: number; name: string; fqdn: string }[]>([]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [s, e, me, u] = await Promise.all([
+      const [s, e, me, u, nd] = await Promise.all([
         api<Row[]>("/api/wings/servers"),
         api<EggRow[]>("/api/wings/eggs").catch(() => []),
         api<{ user?: { role?: string } }>("/api/me").catch(() => ({} as { user?: { role?: string } })),
         api<{ users: UserRow[] }>("/api/users").catch(() => ({ users: [] })),
+        api<{ id: number; name: string; fqdn: string }[] | { error?: string }>("/api/wings/nodes").catch(() => []),
       ]);
       setRows(s);
       setEggs(Array.isArray(e) ? e : []);
       setUsers(Array.isArray(u.users) ? u.users : []);
       setIsAdmin(me.user?.role === "owner");
+      setNodes(Array.isArray(nd) ? nd : []);
       if (eggId === "" && Array.isArray(e) && e.length > 0) setEggId(e[0].id);
     } catch (e) {
       setError((e as Error).message);
@@ -105,7 +111,7 @@ export default function ServersPage() {
     try {
       const r = await api<{ uuid: string; error?: string }>("/api/wings/servers", {
         method: "POST",
-        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), public_port: publicPort ? Number(publicPort) : null, owner_id: ownerId === "" ? null : ownerId }),
+        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), public_port: publicPort ? Number(publicPort) : null, owner_id: ownerId === "" ? null : ownerId, node_id: nodeId === "" ? null : nodeId }),
       });
       if (r.error) show(r.error, "err");
       else show("server dibuat");
@@ -157,6 +163,7 @@ export default function ServersPage() {
                     {r.public_port ? ` · publik :${r.public_port}` : ""}
                     {r.install_status ? ` · ${r.install_status}` : ""}
                     {r.domain ? ` · ${r.domain}` : ""}
+                    {nodes.length > 1 ? ` · node ${r.node}` : ""}
                     {isAdmin && r.owner_id ? ` · pemilik: #${r.owner_id}` : ""}
                   </span>
                 </div>
@@ -225,6 +232,23 @@ export default function ServersPage() {
                   />
                 </label>
               </div>
+              {nodes.length > 1 ? (
+                <label>
+                  <span className="hint">Node (mesin)</span>
+                  <select
+                    value={nodeId}
+                    onChange={(e) => setNodeId(e.target.value === "" ? "" : Number(e.target.value))}
+                    style={{ width: "100%", maxWidth: 360 }}
+                  >
+                    <option value="">— node pertama —</option>
+                    {nodes.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name} ({n.fqdn})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <label>
                 <span className="hint">Pemilik (klien)</span>
                 <select

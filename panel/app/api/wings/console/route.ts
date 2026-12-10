@@ -6,10 +6,11 @@
 
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
-import { dbFindWingsServer, getNodeConfig } from "@/lib/wings-db";
+import { dbFindWingsServer, dbLocalNode } from "@/lib/wings-db";
 import { canAccess } from "@/lib/access";
 import { isSuspended } from "@/lib/billing";
 import { signWingsJwt } from "@/lib/wings";
+import { nodeOf } from "@/lib/wings-client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,12 +26,18 @@ export async function GET(req: Request) {
   if (!canAccess(me, srv)) return NextResponse.json({ error: "bukan server Anda" }, { status: 403 });
   if (isSuspended(uuid)) return NextResponse.json({ error: "masa aktif habis — perpanjang langganan di Billing" }, { status: 402 });
 
-  const cfg = getNodeConfig();
-  if (!cfg?.token) return NextResponse.json({ error: "node belum dikonfigurasi" }, { status: 503 });
+  const node = nodeOf(srv.node_id) ?? dbLocalNode();
+  if (!node?.token) return NextResponse.json({ error: "node belum dikonfigurasi" }, { status: 503 });
 
-  const publicUrl = process.env.WINGS_PUBLIC_URL ?? "https://panel.masivastore.my.id/wings";
+  // Browser harus bisa menjangkau Wings mesin itu. Node lokal tetap lewat
+  // reverse proxy panel (WINGS_PUBLIC_URL); node lain pakai URL daemonnya
+  // sendiri — NAT butuh port publik Wings diteruskan ke daemon_port.
+  const local = (dbLocalNode()?.id ?? 1) === node.id;
+  const publicUrl = local
+    ? process.env.WINGS_PUBLIC_URL ?? "https://panel.masivastore.my.id/wings"
+    : `${node.scheme}://${node.public_host || node.fqdn}:${node.daemon_port}`;
   const wsBase = publicUrl.replace(/^http/, "ws");
-  const token = signWingsJwt(cfg.token, {
+  const token = signWingsJwt(node.token, {
     serverUuid: uuid,
     userUuid: String(me.uid),
     // Klien boleh membuka konsol + mengirim perintah di servernya sendiri.

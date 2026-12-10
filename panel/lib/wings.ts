@@ -72,6 +72,8 @@ export type WingsServer = {
    * public_port → allocation_port). NULL = sama dengan allocation_port.
    */
   public_port: number | null;
+  /** Node yang menjalankan server ini; NULL = node lokal (id 1). */
+  node_id: number | null;
   /** Label subdomain server; NULL = tanpa domain. */
   domain: string | null;
   /** id user pemilik (member). NULL = milik admin, tak tampil ke klien. */

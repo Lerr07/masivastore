@@ -20,7 +20,7 @@ export async function GET() {
   let wings: { ok: boolean; info?: unknown; error?: string } = { ok: false };
   if (cfg) {
     try {
-      wings = { ok: true, info: await wingsSystemInfo() };
+      wings = { ok: true, info: await wingsSystemInfo(null) };
     } catch (e) {
       wings = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }

@@ -1,7 +1,7 @@
 "use client";
 
-// Halaman Node: kondisi mesin + Wings, domain dasar node, dan daftar
-// alamat pemain per server (host:port + hostname + record SRV).
+// Halaman Node: daftar mesin Wings, tambah/ubah node, config.yml siap tempel,
+// lalu domain dasar + host publik + alokasi port node yang dipilih.
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -23,6 +23,9 @@ type Alloc = {
 };
 
 type Sys = {
+  node: { id: number; name: string; fqdn: string; scheme: string; daemon_port: number };
+  nodes: { id: number; name: string; fqdn: string }[];
+  is_local: boolean;
   configured: boolean;
   node_uuid: string | null;
   token_id_masked: string | null;
@@ -37,6 +40,21 @@ type Sys = {
   allocations: Alloc[];
 };
 
+type NodeRow = {
+  id: number;
+  uuid: string;
+  name: string;
+  fqdn: string;
+  scheme: string;
+  daemon_port: number;
+  sftp_port: number;
+  behind_proxy: boolean;
+  domain: string;
+  public_host: string;
+  token_id_masked: string | null;
+  configured: boolean;
+};
+
 function gb(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
@@ -47,14 +65,22 @@ function uptime(s: number): string {
   return d > 0 ? `${d}h ${h}j` : `${h} jam`;
 }
 
+const emptyNew = { name: "", fqdn: "", scheme: "http", daemon_port: "8080", sftp_port: "2022", domain: "", public_host: "" };
+
 export default function NodePage() {
   const { show } = useToast();
   const [sys, setSys] = useState<Sys | null>(null);
+  const [nodes, setNodes] = useState<NodeRow[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
   const [publicHost, setPublicHost] = useState("");
   const [saving, setSaving] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [form, setForm] = useState(emptyNew);
+  const [creating, setCreating] = useState(false);
+  const [yaml, setYaml] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     // Halaman node = wewenang admin. Klien tidak melihat apa pun di sini.
@@ -64,13 +90,22 @@ export default function NodePage() {
       .catch(() => setAllowed(false));
   }, []);
 
-  const load = useCallback(async () => {
+  const loadNodes = useCallback(async () => {
+    const res = await fetch("/api/wings/nodes");
+    const j = (await res.json().catch(() => null)) as NodeRow[] | { error?: string } | null;
+    if (!res.ok || !Array.isArray(j)) throw new Error((j as { error?: string })?.error ?? `HTTP ${res.status}`);
+    setNodes(j);
+    return j;
+  }, []);
+
+  const load = useCallback(async (nodeId: number | null) => {
     setError(null);
     try {
-      const res = await fetch("/api/wings/system");
+      const res = await fetch(`/api/wings/system${nodeId ? `?node=${nodeId}` : ""}`);
       const j = (await res.json().catch(() => ({}))) as Sys & { error?: string };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       setSys(j);
+      setSelected(j.node.id);
       setDomain(j.domain ?? "");
       setPublicHost(j.public_host ?? "");
     } catch (e) {
@@ -79,8 +114,11 @@ export default function NodePage() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (allowed !== true) return;
+    void loadNodes()
+      .then((ns) => load(ns[0]?.id ?? null))
+      .catch((e) => setError((e as Error).message));
+  }, [allowed, load, loadNodes]);
 
   const saveNode = async () => {
     setSaving(true);
@@ -88,17 +126,83 @@ export default function NodePage() {
       const res = await fetch("/api/wings/system", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, public_host: publicHost }),
+        body: JSON.stringify({ node: selected, domain, public_host: publicHost }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       show("Pengaturan node disimpan");
-      await load();
+      await load(selected);
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
       setSaving(false);
     }
+  };
+
+  const createNode = async () => {
+    setCreating(true);
+    try {
+      const res = await fetch("/api/wings/nodes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name,
+          fqdn: form.fqdn,
+          scheme: form.scheme,
+          daemon_port: Number(form.daemon_port) || 8080,
+          sftp_port: Number(form.sftp_port) || 2022,
+          domain: form.domain,
+          public_host: form.public_host,
+        }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string; node?: NodeRow };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      setForm(emptyNew);
+      await loadNodes();
+      if (j.node) await load(j.node.id);
+      show("Node ditambahkan — buka config.yml node itu dan tempel di mesin barunya");
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const removeNode = async (id: number) => {
+    if (!confirm("Hapus node ini dari panel? Wings di mesin itu harus dimatikan manual.")) return;
+    try {
+      const res = await fetch(`/api/wings/nodes?id=${id}`, { method: "DELETE" });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show("Node dihapus");
+      const ns = await loadNodes();
+      await load(ns[0]?.id ?? null);
+    } catch (e) {
+      show((e as Error).message, "err");
+    }
+  };
+
+  const testNode = async () => {
+    if (!selected) return;
+    setTesting(true);
+    try {
+      const res = await fetch(`/api/wings/nodes?op=test&id=${selected}`);
+      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      show(j.ok ? "Wings merespons — node terhubung" : `Gagal: ${j.error ?? "tidak ada respons"}`, j.ok ? "ok" : "err");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const showYaml = async () => {
+    if (!selected) return;
+    const res = await fetch(`/api/wings/nodes?op=config&id=${selected}`);
+    if (!res.ok) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      show(j.error ?? `HTTP ${res.status}`, "err");
+      return;
+    }
+    setYaml(await res.text());
   };
 
   if (allowed === false) {
@@ -115,46 +219,103 @@ export default function NodePage() {
       <div className="ph">
         <div>
           <h1>Node</h1>
-          <p>Satu mesin menjalankan Wings + Docker. Domain dasar di sini dipakai semua server.</p>
+          <p>Satu node = satu mesin yang menjalankan Wings + Docker. Domain dasar dipakai semua server di node itu.</p>
         </div>
       </div>
 
-      {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
+      {error ? <ErrorBanner message={error} onRetry={() => void load(selected)} /> : null}
+
+      <Panel title="Daftar node" sub={`${nodes.length} mesin`}>
+        <div className="list">
+          {nodes.map((n) => (
+            <div key={n.id} className="row">
+              <div className="nm">
+                <b>
+                  {n.name}
+                  {n.id === selected ? " · dipilih" : ""}
+                </b>
+                <span>
+                  <span className="mono">
+                    {n.scheme}://{n.fqdn}:{n.daemon_port}
+                  </span>
+                  {" · "}
+                  {n.configured ? "token ada" : "token kosong"}
+                </span>
+              </div>
+              <div className="acts">
+                <button className="s" onClick={() => void load(n.id)}>
+                  pilih
+                </button>
+                <button className="s" onClick={() => void removeNode(n.id)}>
+                  hapus
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Panel>
 
       {sys ? (
         <>
-          <div className="grid">
-            <div className="card">
-              <div className="k">RAM mesin</div>
-              <div className="v">{gb(sys.memory.total - sys.memory.free)}</div>
-              <div className="s">dari {gb(sys.memory.total)}</div>
-              <div className="meter">
-                <i style={{ width: `${Math.min(100, ((sys.memory.total - sys.memory.free) / sys.memory.total) * 100)}%` }} />
+          <Panel title={`Mesin: ${sys.node.name}`} sub={sys.is_local ? "panel sendiri" : "mesin terpisah"}>
+            <div className="pad">
+              <div className="grid">
+                <div className="card">
+                  <div className="k">RAM mesin</div>
+                  <div className="v">{sys.is_local ? gb(sys.memory.total - sys.memory.free) : "—"}</div>
+                  <div className="s">{sys.is_local ? `dari ${gb(sys.memory.total)}` : "lihat laporan Wings"}</div>
+                </div>
+                <div className="card">
+                  <div className="k">Disk volume</div>
+                  <div className="v">{sys.is_local && sys.disk ? gb(sys.disk.total - sys.disk.free) : "—"}</div>
+                  <div className="s">{sys.is_local && sys.disk ? `dari ${gb(sys.disk.total)}` : ""}</div>
+                </div>
+                <div className="card">
+                  <div className="k">Server / Egg</div>
+                  <div className="v">
+                    {sys.counts.servers} / {sys.counts.eggs}
+                  </div>
+                  <div className="s">di node ini</div>
+                </div>
+                <div className="card">
+                  <div className="k">Koneksi Wings</div>
+                  <div className="v">{sys.wings_error ? "gagal" : sys.configured ? "ok" : "—"}</div>
+                  <div className="s">
+                    {sys.wings_error ?? `${sys.node.scheme}://${sys.node.fqdn}:${sys.node.daemon_port}`}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="card">
-              <div className="k">Disk volume</div>
-              <div className="v">{sys.disk ? gb(sys.disk.total - sys.disk.free) : "—"}</div>
-              <div className="s">{sys.disk ? `dari ${gb(sys.disk.total)}` : ""}</div>
-              <div className="meter">
-                <i style={{ width: sys.disk ? `${Math.min(100, ((sys.disk.total - sys.disk.free) / sys.disk.total) * 100)}%` : "0%" }} />
+              {sys.is_local ? (
+                <p className="hint" style={{ margin: "10px 0 0" }}>
+                  Uptime {uptime(sys.host.uptime_s)} · {sys.host.hostname} · {sys.host.cpu_count} CPU
+                </p>
+              ) : null}
+              <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+                <button className="s" onClick={() => void testNode()} disabled={testing}>
+                  {testing ? "menguji…" : "uji koneksi"}
+                </button>
+                <button className="s" onClick={() => void showYaml()}>
+                  config.yml node ini
+                </button>
               </div>
+              {yaml ? (
+                <>
+                  <p className="hint" style={{ margin: "12px 0 6px" }}>
+                    Tempel ke <span className="mono">/etc/pterodactyl/config.yml</span> di mesin itu, lalu{" "}
+                    <span className="mono">systemctl enable --now wings</span>.
+                  </p>
+                  <textarea
+                    readOnly
+                    value={yaml}
+                    rows={Math.min(30, yaml.split("\n").length + 1)}
+                    className="mono"
+                    style={{ width: "100%", fontSize: 12 }}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                </>
+              ) : null}
             </div>
-            <div className="card">
-              <div className="k">Server / Egg</div>
-              <div className="v">
-                {sys.counts.servers} / {sys.counts.eggs}
-              </div>
-              <div className="s">di panel ini</div>
-            </div>
-            <div className="card">
-              <div className="k">Uptime mesin</div>
-              <div className="v">{uptime(sys.host.uptime_s)}</div>
-              <div className="s">
-                {sys.host.hostname} · {sys.host.cpu_count} CPU
-              </div>
-            </div>
-          </div>
+          </Panel>
 
           <Panel title="Domain & host publik node">
             <div className="pad">
@@ -218,7 +379,7 @@ export default function NodePage() {
             }
           >
             {sys.allocations.length === 0 ? (
-              <p className="pad mut">belum ada server</p>
+              <p className="pad mut">belum ada server di node ini</p>
             ) : (
               <div className="list">
                 {sys.allocations.map((a) => (
@@ -231,10 +392,16 @@ export default function NodePage() {
                       </b>
                       <span>
                         pemain: <span className="mono">{a.connect}</span>
-                        {" · "}wings bind <span className="mono">{a.ip}:{a.port}</span>
+                        {" · "}wings bind{" "}
+                        <span className="mono">
+                          {a.ip}:{a.port}
+                        </span>
                         {a.public_port && a.public_port !== a.port ? (
                           <>
-                            {" · "}NAT <span className="mono">{a.public_port}→{a.port}</span>
+                            {" · "}NAT{" "}
+                            <span className="mono">
+                              {a.public_port}→{a.port}
+                            </span>
                           </>
                         ) : null}
                         {a.srv ? (
@@ -257,59 +424,94 @@ export default function NodePage() {
               <span className="mono">hostname:port</span>.
             </p>
           </Panel>
-
-          <Panel title="Menambah node baru">
-            <div className="pad">
-              <p className="hint" style={{ margin: "0 0 10px" }}>
-                Panel ini satu node: Wings harus terpasang di mesin yang sama dengan panel (WINGS_URL default{" "}
-                <span className="mono">http://127.0.0.1:8080</span>). Node kedua butuh kolom node per server di skema —
-                belum ada. Untuk mesin lain, pasang Wings manual lalu arahkan panel ke situ.
-              </p>
-              <ol className="hint" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
-                <li>
-                  Di VPS: <span className="mono">bash &lt;(curl -sSL https://pterodactyl.io/wings.asc)</span> atau unduh
-                  binary <span className="mono">wings</span> versi terbaru →{" "}
-                  <span className="mono">/usr/local/bin/wings</span>.
-                </li>
-                <li>
-                  Buat <span className="mono">/etc/pterodactyl/config.yml</span> dari tombol{" "}
-                  <b>Auto-deploy</b> di panel Pterodactyl asli, atau tulis manual: <span className="mono">uuid</span>,{" "}
-                  <span className="mono">token_id</span>, <span className="mono">token</span>, lalu{" "}
-                  <span className="mono">api.port: 8080</span>.
-                </li>
-                <li>
-                  <span className="mono">systemctl enable --now wings</span>; cek{" "}
-                  <span className="mono">systemctl status wings</span>.
-                </li>
-                <li>
-                  Tempel <span className="mono">uuid</span>, <span className="mono">token_id</span>,{" "}
-                  <span className="mono">token</span> ke panel ini lewat{" "}
-                  <span className="mono">POST /api/wings/node</span> (hanya owner) — setelah itu status di panel{" "}
-                  <b>Koneksi Wings</b> jadi “terhubung”.
-                </li>
-                <li>
-                  Buka port game di firewall/router, lalu daftarkan alokasinya per server di tab <b>Startup</b> server.
-                </li>
-              </ol>
-              <p className="hint" style={{ margin: "10px 0 0" }}>
-                Token node: <span className="mono">{sys.token_id_masked ?? "—"}</span> · UUID:{" "}
-                <span className="mono">{sys.node_uuid ?? "—"}</span>
-              </p>
-            </div>
-          </Panel>
-
-          <Panel title="Koneksi Wings">
-            <div className="pad kv">
-              <span className="k">Status</span>
-              <span>{sys.wings_error ?? (sys.configured ? "terhubung" : "belum dikonfigurasi")}</span>
-              <span className="k">Node UUID</span>
-              <span className="mono">{sys.node_uuid ?? "—"}</span>
-              <span className="k">Token ID</span>
-              <span className="mono">{sys.token_id_masked ?? "—"}</span>
-            </div>
-          </Panel>
         </>
       ) : null}
+
+      <Panel title="Tambah node (mesin lain)">
+        <div className="pad">
+          <p className="hint" style={{ margin: "0 0 12px" }}>
+            Wings tidak dipasang dari panel. Di mesin baru: pasang paket Wings, tempel{" "}
+            <span className="mono">config.yml</span> dari tombol di atas, lalu jalankan service-nya. Wings memanggil panel
+            ini sendiri (<span className="mono">GET /api/remote/servers</span>) dan hanya menerima server yang ditugaskan
+            ke node itu.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void createNode();
+            }}
+            style={{ display: "grid", gap: 12, maxWidth: 620 }}
+          >
+            <label>
+              <span className="hint">Nama node</span>
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="node2" />
+            </label>
+            <label>
+              <span className="hint">FQDN / IP yang dijangkau panel</span>
+              <input
+                value={form.fqdn}
+                onChange={(e) => setForm({ ...form, fqdn: e.target.value })}
+                placeholder="node2.masivastore.my.id"
+                className="mono"
+              />
+            </label>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <label>
+                <span className="hint">Skema</span>
+                <select value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}>
+                  <option value="http">http</option>
+                  <option value="https">https</option>
+                </select>
+              </label>
+              <label>
+                <span className="hint">Daemon port</span>
+                <input
+                  value={form.daemon_port}
+                  onChange={(e) => setForm({ ...form, daemon_port: e.target.value.replace(/\D/g, "") })}
+                  style={{ width: 110 }}
+                />
+              </label>
+              <label>
+                <span className="hint">SFTP port</span>
+                <input
+                  value={form.sftp_port}
+                  onChange={(e) => setForm({ ...form, sftp_port: e.target.value.replace(/\D/g, "") })}
+                  style={{ width: 110 }}
+                />
+              </label>
+            </div>
+            <label>
+              <span className="hint">Domain dasar node (opsional)</span>
+              <input
+                value={form.domain}
+                onChange={(e) => setForm({ ...form, domain: e.target.value })}
+                placeholder="play2.masivastore.my.id"
+                className="mono"
+              />
+            </label>
+            <label>
+              <span className="hint">Host publik (opsional — IP yang diketik pemain)</span>
+              <input
+                value={form.public_host}
+                onChange={(e) => setForm({ ...form, public_host: e.target.value })}
+                placeholder="103.x.x.x"
+                className="mono"
+              />
+            </label>
+            <div>
+              <button type="submit" className="p" disabled={creating || !form.name || !form.fqdn}>
+                {creating ? "menambah…" : "Tambah node"}
+              </button>
+            </div>
+          </form>
+          <p className="hint" style={{ margin: "12px 0 0" }}>
+            Node di balik NAT: panel harus bisa menjangkau <span className="mono">daemon_port</span> di mesin itu. Kalau
+            tidak, teruskan port publik ke daemon port di router, atau sambungkan antar mesin lewat WireGuard/Tailscale.
+            Token node terpilih: <span className="mono">{sys?.token_id_masked ?? "—"}</span> · UUID:{" "}
+            <span className="mono">{sys?.node_uuid ?? "—"}</span>
+          </p>
+        </div>
+      </Panel>
     </>
   );
 }
