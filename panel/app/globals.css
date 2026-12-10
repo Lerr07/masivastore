@@ -183,8 +183,8 @@ main { min-width: 0; padding: 22px 26px 48px; }
 .wrap { max-width: 1260px; }
 
 .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--line-2); flex: 0 0 auto; }
-.dot.on { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
-.dot.bad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.dot.on, .dot.doton { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.dot.bad, .dot.dotbad { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
 /* Teks untuk pembaca layar: titik status tidak boleh jadi satu-satunya pembawa
    keadaan (Word-Paired Status Rule), dan sidebar tidak cukup lebar untuk kata. */
 .sr-only {
@@ -277,6 +277,14 @@ dialog.dlg::backdrop { background: rgba(9, 13, 18, 0.55); }
 .ph2 .s { color: var(--mut); font-size: 11.5px; }
 .ph2 .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .pad { padding: 14px 16px; }
+/* Sub-judul bagian di dalam satu panel (mis. /node: Domain, Alokasi port,
+   Alamat server, Tambah node). Tanpa aturan, <h3> memakai default peramban:
+   16.38px/700 — melompati judul panelnya sendiri (13.5px/650) dan memecah
+   hierarki. Ia judul bagian, jadi satu tingkat DI BAWAH judul panel. */
+.pad h3 {
+  margin: 0 0 10px; font-size: 12.5px; font-weight: 650; color: var(--ink);
+  letter-spacing: 0.01em; text-transform: uppercase;
+}
 .cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 
 /* ---------- tables ---------- */
@@ -355,10 +363,12 @@ input::placeholder { color: var(--mut); opacity: 1; }
   border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line);
   color: var(--ink-2); white-space: nowrap;
 }
-.chip.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
-.chip.bad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+.chip.ok, .chip.chipok { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
+.chip.bad, .chip.chipbad { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
 .chip.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
-.chip.p { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
+/* .chip.p / .chip.chipp: status "sedang berjalan" — wash aksen, bukan isi aksen penuh
+   (isi penuh milik tombol primer saja, One Accent Rule). */
+.chip.p, .chip.chipp { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
 
 /* ---------- status: warna selalu + kata ---------- */
 .st { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; white-space: nowrap; }
@@ -406,6 +416,35 @@ input::placeholder { color: var(--mut); opacity: 1; }
 }
 .node-meta .k { color: var(--ink-2); font-weight: 600; }
 
+/* ---------- node: kartu angka mesin (.grid/.card/.k/.v) ---------- */
+/* Empat angka mesin di /node dirender dengan kelas tanpa aturan sama sekali:
+   .grid/.card/.k/.v/.s tidak ada di stylesheet mana pun, jadi keempatnya
+   jatuh jadi empat paragraf 14px rata kiri (diukur: .card display=block,
+   padding=0, border=0). Bentuk yang benar sudah ada di panel ini — strip KPI
+   (.stat/.b-stat): label mono uppercase + angka tabular mono. */
+.grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--panel); overflow: hidden;
+}
+.card { padding: 12px 14px; border-right: 1px solid var(--line); min-width: 0; }
+.card:last-child { border-right: 0; }
+.card .k {
+  font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.09em;
+  text-transform: uppercase; color: var(--mut); margin-bottom: 3px;
+}
+.card .v {
+  font-family: var(--mono); font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums; line-height: 1.3; color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.card .s { font-size: 11.5px; color: var(--mut); margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card:nth-child(2) { border-right: 0; }
+  .card:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+}
+
 /* detail node: grid label → nilai, bukan paragraf */
 .node-detail {
   display: grid; grid-template-columns: auto 1fr; gap: 4px 14px;
@@ -422,8 +461,17 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .node-detail .ports { display: flex; flex-direction: column; gap: 2px; }
 .node-detail .port-line { display: flex; align-items: center; gap: 6px; }
 .node-detail .port-line .mono { color: var(--ink); }
-.node-form input { width: 100%; max-width: 320px; }
-.node-form .hint { color: var(--mut); font-size: 11.5px; margin-bottom: 2px; }
+/* Kontrol form: label di ATAS kontrolnya, satu kolom.
+   Sebelumnya .hint (margin 10px 0 2px, display:inline) dipakai sebagai label di
+   dalam <label>, jadi kontrol naik 26px menimpa labelnya: labelB=356, controlTop=330.
+   Label milik barisnya sendiri, kontrol selebar kolom grid-nya. */
+.node-form label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.node-form label > .hint { display: block; margin: 0; }
+.node-form input,
+.node-form select { width: 100%; max-width: 320px; }
+.node-form label > input,
+.node-form label > select { max-width: none; }
+.node-form .hint { color: var(--mut); font-size: 11.5px; }
 /* Judul bagian di dalam panel — memisahkan "lihat alokasi" dari "tambah". */
 .node-form .sect {
   display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
@@ -552,6 +600,18 @@ input::placeholder { color: var(--mut); opacity: 1; }
   font-size: 11.5px; color: var(--mut); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
+/* ---------- konsol (detail server) ---------- */
+/* .console dipakai WingsConsole tanpa aturan apa pun: latar transparan, padding 0,
+   teks ink di atas --bg terang. Konsol adalah satu-satunya permukaan gelap di
+   panel ini (DESIGN.md: Console gelap di kedua tema), digambar oleh .term. */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.console {
+  background: #0b1017; color: #a9b9c9;
+  border: 1px solid var(--line); border-radius: var(--r);
+  padding: 12px 14px; white-space: pre-wrap; word-break: break-word;
+  overflow: auto;
+}
+.console .mut { color: #6f8398; font-size: 12px; }
 .term {
   background: #0b1017; border: 1px solid var(--line); border-radius: var(--r);
   overflow: hidden; display: flex; flex-direction: column; margin-bottom: 16px;
@@ -595,6 +655,18 @@ input::placeholder { color: var(--mut); opacity: 1; }
 .tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
 .tabs::-webkit-scrollbar { display: none; }
 .tabs > button { flex: 0 0 auto; white-space: nowrap; }
+/* .tabstrip: tab detail = garis bawah, bukan tombol. Tab sebagai deretan pil
+   berbingkai membuat 12 tab terbaca sebagai 12 aksi yang setara; yang benar
+   adalah satu strip dengan satu penanda posisi. */
+.tabs > button {
+  background: transparent; border: 0; border-bottom: 2px solid transparent;
+  border-radius: 0; padding: 6px 11px; color: var(--mut); font-weight: 500;
+}
+.tabs > button:hover { background: transparent; border-bottom-color: var(--line-2); color: var(--ink); }
+.tabs > button[aria-selected="true"] {
+  background: transparent; border-bottom-color: var(--accent);
+  color: var(--accent); font-weight: 600;
+}
 @media (max-width: 860px) {
   .tabs { margin-inline: -14px; padding-inline: 14px; }
 
@@ -782,8 +854,11 @@ textarea.editor {
 .pg .mut { margin-left: auto; }
 
 /* ---------- mods: ikon + kartu rekomendasi ---------- */
+/* .mod-ic tanpa width/height diukur 11x100 saat dipakai di kartu paket billing:
+   glyph-nya melebar setinggi baris. Kotak ikon harus kotak. */
 .mod-ic {
   flex: 0 0 auto;
+  width: 28px; height: 28px;
   border-radius: var(--r-sm);
   background: var(--panel-2);
   border: 1px solid var(--line);
@@ -796,7 +871,10 @@ textarea.editor {
 }
 .mod-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  /* 230px menghasilkan 4 kolom di 1107px dan memotong spesifikasi jadi dua
+     baris terpotong (diukur: kartu 268px, .mod-desc 162px). 300px = 3 kolom,
+     baris spesifikasi utuh. */
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
 }
 .mod-card {
@@ -807,6 +885,14 @@ textarea.editor {
   border-radius: var(--r);
   background: var(--panel);
 }
+/* Kolom tengah memegang judul + spesifikasi + keterangan: ia yang mengambil
+   sisa lebar, bukan harga. Tanpa flex ini harga memakan ruang dan deskripsi
+   terpotong dua baris di 162px. */
+.mod-card > div:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+/* Harga = angka terakhir yang dibaca, jadi ia duduk rata kanan di barisnya
+   sendiri, tabular, supaya "/bln" tidak menempel ke digit. */
+.mod-card > div:last-child { flex: 0 0 auto; text-align: right; }
+.mod-card > div:last-child b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mod-card .nm { font-size: 13px; font-weight: 600; }
 .mod-card .mut { font-size: 11.5px; line-height: 1.45; margin-top: 2px; }
 .mod-desc {

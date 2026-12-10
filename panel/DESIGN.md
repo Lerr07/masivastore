@@ -313,7 +313,8 @@ Progresif: peramban yang mengabaikannya tetap memakai wrap bawaan.
 ## Layout
 
 - Shell: sidebar tetap 236px (panel datar, border kanan 1px) + kolom konten `max-width` 1260px,
-  padding `22px 26px 48px`.
+  padding `22px 26px 48px`. Setiap halaman memakai satu kolom konten tanpa pembungkus `.pad`
+  tambahan: judul halaman, panel pertama, dan panel berikutnya semua mulai di x yang sama.
 - IA dashboard: header halaman → summary strip → tabel server → dua panel (backup terakhir,
   mesin/agent).
 - Tabel memuat data; kartu bukan struktur halaman.
@@ -387,7 +388,12 @@ yang bertransisi 350ms.
 
 ### Chips
 - **Style:** pil 11.5px, padding `2px 8px`, latar `--panel-2` + border `--line`; varian `.ok` /
-  `.bad` memakai wash + teks semantik tanpa border; `.p` memakai indigo penuh.
+  `.bad` memakai wash + teks semantik tanpa border; `.p` memakai wash aksen, bukan isi aksen penuh.
+- **Status memakai kelas yang benar-benar ada.** Markup mengirim `chipok` / `chipbad` / `chipp` dan
+  titik `doton` / `dotbad`; stylesheet mendefinisikan `.chip.ok` / `.dot.on`. Tanpa alias, setiap
+  status tampil sebagai chip netral dan setiap titik sebagai abu-abu (diukur: `bg=rgb(247,249,252)`
+  untuk chip "sedang jalan"). Alias ditulis satu baris bersama selektornya, bukan kelas kedua di
+  markup — supaya satu keadaan tetap punya satu nama di CSS.
 - **State:** dua pemakaian saja — menyatakan keadaan (hidup/berhenti/versi) di detail, dan memilih
   preset di wizard (`Survival World`, `Creative Hub`, `SMP Server`, `Mini Games`, `Modded World`);
   yang terpilih memakai aksen. Aksi tetap tombol, bukan chip.
@@ -400,10 +406,22 @@ yang bertransisi 350ms.
 ### Inputs / Fields
 - **Style:** latar `--panel`, border 1px `--line-2`, radius 8px, padding `7px 10px`, teks 13px.
 - **Focus:** border jadi `--accent` + ring `0 0 0 3px var(--accent-soft)`.
+- **Label di atas kontrol, satu kolom.** Di dalam `.node-form`, setiap `<label>` adalah flex kolom
+  dengan `gap: 4px`, dan labelnya (`span.hint`) `display: block` tanpa margin. Label yang dibiarkan
+  `inline` dengan `margin: 10px 0 2px` (bentuk lama) menaikkan kontrol 26px menimpa labelnya sendiri —
+  diukur: label bottom 356, kontrol top 330. Kontrol selebar kolom grid-nya, bukan 320px tetap.
 - **Dirty:** label field yang berubah menjadi warna aksen; header menampilkan
   "N perubahan belum disimpan" dan Save tetap disabled sampai ada perubahan.
 - **Boolean** dirender sebagai select (bukan checkbox) agar bentuk baris seragam; enum memakai
   daftar opsi tetap.
+
+### Tab strip
+Satu strip bergaris bawah, bukan deretan tombol berbingkai: 12 tab berbentuk pil berbingkai terbaca
+sebagai 12 aksi setara, padahal hanya satu yang boleh aktif. `button` transparan tanpa border,
+`border-bottom: 2px transparent`, `padding: 6px 11px`, 12.5px/500 `--mut`; aktif
+`border-bottom-color: --accent`, teks `--accent`, 600. `aria-selected` adalah satu-satunya penanda
+keadaan — tanpa aturan untuk atribut itu keempat tab tampil identik (diukur: fw 400, bg putih,
+border sama) walau satu sedang dipilih.
 
 ### Navigation
 - Sidebar: grup berlabel (`Panel`, `Server`), item 13px `--ink-2`, hover `--panel-2`, aktif
@@ -446,6 +464,13 @@ yang bertransisi 350ms.
 - Panel gelap `--console-void`, bar judul `--console-bar`, log 12px mono `--console-ink`, dan baris
   perintah berprompt `container@minecraft~`. Level log diwarnai (`e` merah, `w` amber, `i` biru-abu,
   `g` hijau). Posisi scroll dipertahankan — hanya melompat ke bawah bila pembaca sudah di bawah.
+- Dua nama kelas untuk satu permukaan: `.term*` (jalur lama) dan `.console` (dipakai `WingsConsole`,
+  yang dulu tidak punya aturan sama sekali — latar transparan, padding 0, teks ink di atas `--bg`
+  terang). Keduanya wajib memakai latar `#0b1017` dan teks `#a9b9c9`; jangan menambah permukaan
+  gelap ketiga.
+- Tombol daya hanya satu set, di kepala halaman. Bar keadaan di atas konsol (`ctrl-bar`) menyatakan
+  status/pemakaian, bukan mengulang Start/Restart/Stop/Kill — dua set identik berjarak 122px pada
+  satu layar memaksa pengguna memilih di antara dua kontrol yang sama.
 
 ### States
 - **Loading:** baris skeleton (gradient `--line`→`--panel-2`, animasi 1.5s) untuk muat pertama.
@@ -591,10 +616,15 @@ Components), ditambah satu baris `Ketik IP mesin` untuk memasang agent atau mena
 mesin yang sudah ada — bukan dropdown server + kolom IP terpisah.
 
 ### Node (`/add`)
-Dua panel: `Node terpasang` (satu baris per mesin: IP, base agent hidup/tak terjangkau, daftar
-`nama:port` server di mesin itu, tombol `Buat server`/`Tambah server`) dan `Pasang agent di mesin
-baru` (host, user, password sekali pakai — tidak disimpan). Aksi: `Pasang / verifikasi agent`.
-Halaman ini satu-satunya tempat yang meminta kredensial; password tidak pernah ditampilkan kembali.
+Enam panel, satu bagian per panel — bukan satu panel panjang berisi empat blok tanpa judul
+(dulu 1677px dengan pemisah `border-top`). `Daftar node` (satu baris per mesin), `Mesin: <nama>`
+(empat sel angka: RAM, disk, server/egg, koneksi Wings), lalu `Domain & host publik`, `Alokasi port`,
+`Alamat server`, dan `Tambah node (mesin lain)` masing-masing sebagai panel sendiri. Sub-judul di
+dalam panel (`.pad h3`) satu tingkat DI BAWAH judul panel: 12.5px/650 uppercase, bukan default
+peramban 16.38px/700 yang melompati judul panelnya sendiri. Empat sel angka memakai bentuk strip KPI
+yang sama dengan dashboard: label mono 10.5px uppercase, angka mono 18px tabular. Aksi: `uji koneksi`,
+`config.yml node ini`, `pilih`, `hapus`. Halaman ini satu-satunya tempat yang meminta kredensial;
+password tidak pernah ditampilkan kembali.
 Model: `hosts` = registry NODE (base agent `:8090`) — `dbUpsertHost` dipanggil dengan URL + token
 provisioner, bukan agent milik server, sehingga satu mesin multi-server tetap satu baris. Wizard
 langkah 7 memakai `GET /api/hosts` (NodeView): node kosong masuk daftar "Mesin tanpa server", node

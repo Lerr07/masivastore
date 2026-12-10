@@ -102,8 +102,8 @@ export default function BillingPanel() {
     }
   };
 
-  if (err && !me) return <div className="pad"><div className="banner bad">{err}</div></div>;
-  if (!me) return <div className="pad mut">Memuat…</div>;
+  if (err && !me) return <div className="banner bad">{err}</div>;
+  if (!me) return <p className="mut">Memuat…</p>;
 
   const isAdmin = me.role === "owner";
   const pendingTopups = (adm?.topups ?? []).filter((t) => t.status === "pending");
@@ -111,10 +111,14 @@ export default function BillingPanel() {
   const nameOf = (uid: number) => adm?.users.find((u) => u.id === uid)?.username ?? `#${uid}`;
 
   return (
-    <div className="pad">
+    <div>
       <div className="ph">
-        <h1>Billing</h1>
-        <div className="mut">Saldo <b>{rp(me.balance)}</b></div>
+        <div>
+          <h1>Billing</h1>
+        </div>
+        <div className="act">
+          <span className="chip">Saldo <b className="b-amt">{rp(me.balance)}</b></span>
+        </div>
       </div>
       {err && <div className="banner bad">{err}</div>}
       {msg && <div className="banner ok">{msg}</div>}
@@ -135,7 +139,7 @@ export default function BillingPanel() {
       {isAdmin && (
         <>
           <div className="panel">
-            <div className="ph"><h2>Menunggu persetujuan</h2>
+            <div className="ph2"><h2>Menunggu persetujuan</h2>
               <span className="mut">{pendingTopups.length} top-up · {pendingOrders.length} pesanan</span>
             </div>
             {pendingTopups.length === 0 && pendingOrders.length === 0 && <div className="pad mut">Tidak ada yang menunggu.</div>}
@@ -169,7 +173,7 @@ export default function BillingPanel() {
       )}
 
       <div className="panel" hidden={tab !== "langganan"}>
-        <div className="ph"><h2>Langganan saya</h2><span className="mut">masa aktif 30 hari</span></div>
+        <div className="ph2"><h2>Langganan saya</h2><span className="s">masa aktif 30 hari</span></div>
         {me.subscriptions.length === 0 && <div className="pad mut">Belum ada langganan. Pesan paket di bawah.</div>}
         {me.subscriptions.map((s) => (
           <div key={s.server_uuid} className="row">
@@ -190,7 +194,7 @@ export default function BillingPanel() {
       </div>
 
       <div className="panel" hidden={tab !== "langganan"}>
-        <div className="ph"><h2>Sewa server baru</h2></div>
+        <div className="ph2"><h2>Sewa server baru</h2></div>
         <div className="mod-grid">
           {me.plans.map((p) => (
             <div key={p.id} className={`mod-card${plan === p.id ? " on" : ""}`} onClick={() => setPlan(p.id)}>
@@ -237,7 +241,7 @@ export default function BillingPanel() {
       </div>
 
       <div className="panel" hidden={tab !== "saldo"}>
-        <div className="ph"><h2>Isi saldo</h2><span className="mut">transfer manual, lalu admin menyetujui</span></div>
+        <div className="ph2"><h2>Isi saldo</h2><span className="s">transfer manual, lalu admin menyetujui</span></div>
         <div className="node-form">
           <label className="field"><span>Nominal (Rp)</span>
             <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} min={1000} step={1000} />
@@ -265,7 +269,7 @@ export default function BillingPanel() {
       </div>
 
       <div className="panel" hidden={tab !== "mutasi"}>
-        <div className="ph"><h2>Mutasi saldo</h2><span className="mut">50 terakhir</span></div>
+        <div className="ph2"><h2>Mutasi saldo</h2><span className="s">50 terakhir</span></div>
         {me.ledger.length === 0 && <div className="pad mut">Belum ada mutasi.</div>}
         <div className="list">
           {me.ledger.map((l, i) => (
@@ -278,7 +282,7 @@ export default function BillingPanel() {
       </div>
 
       <div className="panel" hidden={tab !== "riwayat"}>
-        <div className="ph"><h2>Riwayat pesanan</h2></div>
+        <div className="ph2"><h2>Riwayat pesanan</h2></div>
         {me.orders.length === 0 ? <div className="pad mut">Belum ada pesanan.</div> : null}
         <div className="list">
           {me.orders.map((o) => (
@@ -297,7 +301,7 @@ export default function BillingPanel() {
       {isAdmin && (
         <>
           <div className="panel">
-            <div className="ph"><h2>Harga paket</h2><span className="mut">berlaku untuk pesanan berikutnya</span></div>
+            <div className="ph2"><h2>Harga paket</h2><span className="s">berlaku untuk pesanan berikutnya</span></div>
             <div className="node-form">
               {(adm?.plans ?? []).map((p) => (
                 <label key={p.id} className="field">
@@ -316,7 +320,7 @@ export default function BillingPanel() {
           </div>
 
           <div className="panel">
-            <div className="ph"><h2>Saldo klien</h2><span className="mut">tambah/kurangi manual (tercatat di ledger)</span></div>
+            <div className="ph2"><h2>Saldo klien</h2><span className="s">tambah/kurangi manual (tercatat di ledger)</span></div>
             {(adm?.users ?? []).map((u) => (
               <div key={u.id} className="row">
                 <div><b>{u.username}</b> <span className="mut">{u.role}</span><div className="mut">{rp(u.balance)}</div></div>
@@ -338,7 +342,7 @@ export default function BillingPanel() {
 
       {isAdmin && (adm?.subscriptions.length ?? 0) > 0 && (
         <div className="panel">
-          <div className="ph"><h2>Semua langganan</h2><span className="mut">{adm?.subscriptions.length} server</span></div>
+          <div className="ph2"><h2>Semua langganan</h2><span className="s">{adm?.subscriptions.length} server</span></div>
           <div className="list">
             {(adm?.subscriptions ?? []).map((s) => (
               <div key={s.server_uuid} className="row">

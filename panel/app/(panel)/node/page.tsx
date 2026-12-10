@@ -336,6 +336,7 @@ export default function NodePage() {
       </Panel>
 
       {sys ? (
+        <>
         <Panel title={`Mesin: ${sys.node.name}`} sub={sys.is_local ? "panel sendiri" : "mesin terpisah"}>
           <div className="pad">
             <div className="grid">
@@ -395,8 +396,9 @@ export default function NodePage() {
             ) : null}
           </div>
 
-          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
-            <h3 style={{ margin: "0 0 10px" }}>Domain &amp; host publik</h3>
+        </Panel>
+        <Panel title="Domain &amp; host publik">
+          <div className="pad">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -446,8 +448,9 @@ export default function NodePage() {
             ) : null}
           </div>
 
-          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
-            <h3 style={{ margin: "0 0 10px" }}>Alokasi port ({sys.ports.length})</h3>
+        </Panel>
+        <Panel title={`Alokasi port (${sys.ports.length})`}>
+          <div className="pad">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -549,8 +552,9 @@ export default function NodePage() {
             )}
           </div>
 
-          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
-            <h3 style={{ margin: "0 0 10px" }}>Alamat server ({sys.allocations.length})</h3>
+        </Panel>
+        <Panel title={`Alamat server (${sys.allocations.length})`}>
+          <div className="pad">
             {sys.allocations.length === 0 ? (
               <p className="mut">belum ada server di node ini</p>
             ) : (
@@ -598,8 +602,9 @@ export default function NodePage() {
             </p>
           </div>
 
-          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
-            <h3 style={{ margin: "0 0 10px" }}>Tambah node (mesin lain)</h3>
+        </Panel>
+        <Panel title="Tambah node (mesin lain)">
+          <div className="pad">
             <p className="hint" style={{ margin: "0 0 12px" }}>
               Wings tidak dipasang dari panel. Di mesin baru: pasang paket Wings, tempel{" "}
               <span className="mono">config.yml</span> dari tombol di atas, lalu jalankan service-nya. Wings memanggil
@@ -687,6 +692,7 @@ export default function NodePage() {
             </p>
           </div>
         </Panel>
+        </>
       ) : null}
     </>
   );

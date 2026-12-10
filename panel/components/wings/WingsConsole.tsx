@@ -10,7 +10,7 @@ import type { WsStats } from "./useWingsConsole";
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
 
 export function WingsConsole({ uuid, name }: { uuid: string; name: string }) {
-  const { lines, stats, state, ready, error, command, power, reconnect } = useWingsConsole(uuid);
+  const { lines, stats, state, ready, error, command, reconnect } = useWingsConsole(uuid);
   const [cmd, setCmd] = useState("");
   const boxRef = useRef<HTMLDivElement | null>(null);
 
@@ -35,20 +35,10 @@ export function WingsConsole({ uuid, name }: { uuid: string; name: string }) {
             </span>
           ) : null}
         </div>
-        <div className="btns">
-          <button type="button" onClick={() => power("start")} disabled={!ready}>
-            Start
-          </button>
-          <button type="button" onClick={() => power("restart")} disabled={!ready}>
-            Restart
-          </button>
-          <button type="button" onClick={() => power("stop")} disabled={!ready}>
-            Stop
-          </button>
-          <button type="button" onClick={() => power("kill")} disabled={!ready}>
-            Kill
-          </button>
-        </div>
+        {/* Tombol daya TIDAK diulang di sini. Kepala halaman sudah punya
+            Start/Restart/Stop/Kill; dua set yang identik berjarak 122px pada
+            satu layar memaksa pengguna memilih di antara dua kontrol yang
+            sama. Bar ini hanya menyatakan keadaan. */}
       </div>
 
       {error ? (
