@@ -45,6 +45,16 @@ export function ensureWingsSchema(): void {
       installed_at    TEXT,
       created_at      TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS node_ports (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      node_id     INTEGER NOT NULL,
+      port        INTEGER NOT NULL,
+      public_port INTEGER,
+      note        TEXT,
+      server_uuid TEXT,
+      created_at  TEXT NOT NULL,
+      UNIQUE(node_id, port)
+    );
     CREATE TABLE IF NOT EXISTS node_config (
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -64,8 +74,6 @@ export function ensureWingsSchema(): void {
       public_host  TEXT NOT NULL DEFAULT '',
       memory_mb    INTEGER NOT NULL DEFAULT 0,
       disk_mb      INTEGER NOT NULL DEFAULT 0,
-      port_start   INTEGER NOT NULL DEFAULT 0,
-      port_end     INTEGER NOT NULL DEFAULT 0,
       created_at   TEXT NOT NULL
     );
   `);
@@ -85,11 +93,6 @@ export function ensureWingsSchema(): void {
   // node_id: mesin mana yang menjalankan server ini. NULL = node lokal (id 1),
   // supaya baris lama tetap jalan tanpa migrasi data.
   if (!cols.includes("node_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN node_id INTEGER");
-  // Rentang port alokasi per node: server baru mengambil port kosong pertama di
-  // dalam rentang ini, jadi admin tak perlu mengetik port tiap membuat server.
-  const ncols = (db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>).map((c) => c.name);
-  if (!ncols.includes("port_start")) db.exec("ALTER TABLE nodes ADD COLUMN port_start INTEGER NOT NULL DEFAULT 0");
-  if (!ncols.includes("port_end")) db.exec("ALTER TABLE nodes ADD COLUMN port_end INTEGER NOT NULL DEFAULT 0");
   seedLocalNode();
 }
 
@@ -110,9 +113,6 @@ export type NodeRow = {
   public_host: string;
   memory_mb: number;
   disk_mb: number;
-  /** Rentang port alokasi node; 0 = tidak dibatasi (pakai 25600+). */
-  port_start: number;
-  port_end: number;
 };
 
 /**
@@ -202,8 +202,6 @@ export type NodePatch = Partial<
     | "public_host"
     | "memory_mb"
     | "disk_mb"
-    | "port_start"
-    | "port_end"
   >
 >;
 
@@ -211,8 +209,8 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
   ensureWingsSchema();
   const info = getDb()
     .prepare(
-      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,port_start,port_end,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       input.uuid,
@@ -228,8 +226,6 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
       input.public_host ?? "",
       input.memory_mb ?? 0,
       input.disk_mb ?? 0,
-      input.port_start ?? 0,
-      input.port_end ?? 0,
       new Date().toISOString(),
     );
   return Number(info.lastInsertRowid);
@@ -321,27 +317,117 @@ export function setNodePublicHost(host: string, nodeId?: number | null): void {
 }
 
 /** Hostname lengkap server: <domain server>.<domain dasar node>, atau null. */
-/**
- * Port kosong pertama di rentang node. Rentang diatur di halaman /node
- * (port_start..port_end); 0 = mulai 25600 tanpa batas atas.
- * Port publik (NAT) ikut dipesan supaya tak bentrok dengan bind Wings.
- */
-export function dbNextFreePort(nodeId?: number | null, exceptUuid?: string): number {
+export type NodePortRow = {
+  id: number;
+  node_id: number;
+  port: number;
+  public_port: number | null;
+  note: string | null;
+  server_uuid: string | null;
+};
+
+/** Semua alokasi port milik satu node (terpakai maupun bebas). */
+export function dbListNodePorts(nodeId: number): NodePortRow[] {
   ensureWingsSchema();
-  const nid = nodeId ?? dbLocalNode()?.id ?? 1;
-  const n = dbGetNode(nid);
-  const start = n?.port_start && n.port_start > 0 ? n.port_start : 25600;
-  const end = n?.port_end && n.port_end >= start ? n.port_end : 65535;
-  const rows = getDb()
-    .prepare("SELECT allocation_port, public_port FROM wings_servers WHERE COALESCE(node_id,1) = ? AND uuid <> ?")
-    .all(nid, exceptUuid ?? "") as Array<{ allocation_port: number; public_port: number | null }>;
-  const used = new Set<number>();
-  for (const r of rows) {
-    used.add(Number(r.allocation_port));
-    if (r.public_port != null) used.add(Number(r.public_port));
+  return getDb()
+    .prepare("SELECT id,node_id,port,public_port,note,server_uuid FROM node_ports WHERE node_id = ? ORDER BY port")
+    .all(nodeId) as NodePortRow[];
+}
+
+/** Satu alokasi bebas (belum dipakai server) di node itu — dipakai saat buat server. */
+export function dbTakeFreePort(nodeId: number): NodePortRow | null {
+  ensureWingsSchema();
+  const r = getDb()
+    .prepare("SELECT id,node_id,port,public_port,note,server_uuid FROM node_ports WHERE node_id = ? AND server_uuid IS NULL ORDER BY port LIMIT 1")
+    .get(nodeId) as NodePortRow | undefined;
+  return r ?? null;
+}
+
+/** Alokasi terpakai oleh server tertentu. */
+export function dbServerPort(nodeId: number, serverUuid: string): NodePortRow | null {
+  ensureWingsSchema();
+  const r = getDb()
+    .prepare("SELECT id,node_id,port,public_port,note,server_uuid FROM node_ports WHERE node_id = ? AND server_uuid = ? ORDER BY port LIMIT 1")
+    .get(nodeId, serverUuid) as NodePortRow | undefined;
+  return r ?? null;
+}
+
+/** Tambah satu port ke kolam node. `port` kosong = ambil nomor bebas berikutnya. */
+export function dbAddNodePort(
+  nodeId: number,
+  input: { port?: number; public_port?: number | null; note?: string | null },
+): NodePortRow {
+  ensureWingsSchema();
+  const db = getDb();
+  let port = Math.floor(Number(input.port) || 0);
+  if (!port) {
+    // Nomor bebas: 25600 ke atas, lewati yang sudah ada di node ini.
+    const used = new Set(dbListNodePorts(nodeId).map((p) => p.port));
+    port = 25600;
+    while (used.has(port)) port++;
   }
-  for (let p = start; p <= end; p++) if (!used.has(p)) return p;
-  throw new Error(`rentang port node ${start}-${end} penuh`);
+  if (port < 1 || port > 65535) throw new Error("port harus 1–65535");
+  if (dbListNodePorts(nodeId).some((p) => p.port === port)) throw new Error(`port ${port} sudah ada di kolam node ini`);
+  const publicPort = input.public_port ? Math.floor(Number(input.public_port)) : null;
+  if (publicPort) {
+    // Port publik = yang dibuka router; tak boleh kembar dalam satu node.
+    const clash = dbListNodePorts(nodeId).find((p) => p.public_port === publicPort);
+    if (clash) throw new Error(`port publik ${publicPort} sudah dipakai port ${clash.port}`);
+  }
+  db.prepare("INSERT INTO node_ports(node_id,port,public_port,note,server_uuid,created_at) VALUES(?,?,?,?,NULL,?)").run(
+    nodeId,
+    port,
+    publicPort,
+    input.note?.trim() || null,
+    new Date().toISOString(),
+  );
+  return dbListNodePorts(nodeId).find((p) => p.port === port)!;
+}
+
+/**
+ * Ubah satu alokasi (port publik / catatan). Port dasarnya tidak digeser.
+ * Server yang memakai alokasi ini ikut disesuaikan public_port-nya, jadi
+ * kolom wings_servers.public_port selalu cermin dari kolam node.
+ */
+export function dbUpdateNodePort(id: number, patch: { public_port?: number | null; note?: string | null }): boolean {
+  ensureWingsSchema();
+  const row = getDb().prepare("SELECT node_id, port FROM node_ports WHERE id = ?").get(id) as
+    | { node_id: number; port: number }
+    | undefined;
+  if (row && patch.public_port !== undefined) {
+    getDb()
+      .prepare("UPDATE wings_servers SET public_port = ? WHERE COALESCE(node_id,1) = ? AND allocation_port = ?")
+      .run(patch.public_port ?? null, row.node_id, row.port);
+  }
+  const sets: string[] = [];
+  const args: (string | number | null)[] = [];
+  if (patch.public_port !== undefined) {
+    sets.push("public_port = ?");
+    args.push(patch.public_port ?? null);
+  }
+  if (patch.note !== undefined) {
+    sets.push("note = ?");
+    args.push(patch.note ?? null);
+  }
+  if (!sets.length) return false;
+  args.push(id);
+  return Number(getDb().prepare(`UPDATE node_ports SET ${sets.join(", ")} WHERE id = ?`).run(...args).changes) > 0;
+}
+
+/** Alokasi hanya boleh dihapus kalau tidak sedang dipakai server. */
+export function dbDeleteNodePort(id: number): { ok: boolean; reason?: string } {
+  ensureWingsSchema();
+  const r = getDb().prepare("SELECT server_uuid FROM node_ports WHERE id = ?").get(id) as { server_uuid: string | null } | undefined;
+  if (!r) return { ok: false, reason: "alokasi tidak ada" };
+  if (r.server_uuid) return { ok: false, reason: "port sedang dipakai server — lepaskan dulu" };
+  getDb().prepare("DELETE FROM node_ports WHERE id = ?").run(id);
+  return { ok: true };
+}
+
+/** Ikat alokasi ke server (saat server dibuat) / lepas (saat server dihapus). */
+export function dbBindNodePort(nodeId: number, port: number, serverUuid: string | null): void {
+  ensureWingsSchema();
+  getDb().prepare("UPDATE node_ports SET server_uuid = ? WHERE node_id = ? AND port = ?").run(serverUuid, nodeId, port);
 }
 
 /**
@@ -518,7 +604,7 @@ export type NewWingsServer = {
   cpu_percent?: number;
   io_weight?: number;
   allocation_ip?: string;
-  /** Kosong = ambil otomatis dari rentang port node (dbNextFreePort). */
+  /** Kosong = ambil alokasi bebas pertama dari kolam port node. */
   allocation_port?: number;
   /** Node yang menjalankan server ini; kosong = node lokal (id 1). */
   node_id?: number | null;
@@ -540,7 +626,21 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   const now = new Date().toISOString();
   // Port dan subdomain tidak diketik tangan: diambil dari pengaturan node.
   const nodeId = input.node_id ?? dbLocalNode()?.id ?? 1;
-  const port = input.allocation_port && input.allocation_port > 0 ? input.allocation_port : dbNextFreePort(nodeId);
+  // Port selalu berasal dari kolam alokasi node (satu port satu entri). Port
+  // publik NAT ikut dibawa alokasi itu.
+  let publicPort = input.public_port ?? null;
+  let port = input.allocation_port && input.allocation_port > 0 ? input.allocation_port : 0;
+  if (!port) {
+    const free = dbTakeFreePort(nodeId);
+    if (!free) throw new Error(`kolam port node ${nodeId} kosong — tambahkan alokasi di tab Node`);
+    port = free.port;
+    publicPort = publicPort ?? free.public_port;
+  } else {
+    const slot = dbListNodePorts(nodeId).find((p) => p.port === port);
+    if (!slot) throw new Error(`port ${port} tidak ada di kolam node ini`);
+    if (slot.server_uuid) throw new Error(`port ${port} sudah dipakai server lain di node ini`);
+    publicPort = publicPort ?? slot.public_port;
+  }
   const domain = input.domain?.trim().toLowerCase() || dbNextServerDomain(nodeId, input.name);
   getDb()
     .prepare(
@@ -563,7 +663,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       input.allocation_ip ?? "0.0.0.0",
       port,
       nodeId,
-      input.public_port ?? null,
+      publicPort,
       domain,
       input.owner_id ?? null,
       JSON.stringify(input.extra_ports ?? []),
@@ -572,6 +672,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       input.skip_install ? 1 : 0,
       now,
     );
+  dbBindNodePort(nodeId, port, uuid);
   return uuid;
 }
 
@@ -633,5 +734,6 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
 export function dbDeleteWingsServer(uuid: string): boolean {
   ensureWingsSchema();
   const info = getDb().prepare("DELETE FROM wings_servers WHERE uuid = ?").run(uuid);
+  if (Number(info.changes) > 0) getDb().prepare("UPDATE node_ports SET server_uuid = NULL WHERE server_uuid = ?").run(uuid);
   return Number(info.changes) > 0;
 }

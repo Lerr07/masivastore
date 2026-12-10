@@ -1,6 +1,8 @@
 // GET    /api/wings/nodes            — daftar node (token tidak pernah dikirim utuh)
 // GET    /api/wings/nodes?op=test&id= — uji koneksi ke Wings node itu
 // GET    /api/wings/nodes?op=config&id= — config.yml siap tempel di mesin node
+// Port alokasi node (satu port satu entri) lewat ?op=ports&id=… (GET/POST),
+// ?op=ports&id=…&port_id=… (PATCH/DELETE).
 // POST   /api/wings/nodes            — daftar node baru (uuid + token dibuat di sini)
 // PATCH  /api/wings/nodes            — ubah node (fqdn, port, domain, host publik, token)
 // DELETE /api/wings/nodes?id=        — hapus node (harus kosong dari server)
@@ -13,7 +15,18 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbDeleteNode, dbGetNode, dbInsertNode, dbListNodes, dbUpdateNode, type NodeRow } from "@/lib/wings-db";
+import {
+  dbAddNodePort,
+  dbDeleteNode,
+  dbDeleteNodePort,
+  dbGetNode,
+  dbInsertNode,
+  dbListNodePorts,
+  dbListNodes,
+  dbUpdateNode,
+  dbUpdateNodePort,
+  type NodeRow,
+} from "@/lib/wings-db";
 import { wingsSystemInfo } from "@/lib/wings-client";
 
 export const runtime = "nodejs";
@@ -43,8 +56,6 @@ function nodeJson(n: NodeRow) {
     public_host: n.public_host,
     memory_mb: n.memory_mb,
     disk_mb: n.disk_mb,
-    port_start: n.port_start,
-    port_end: n.port_end,
     token_id_masked: n.token_id ? mask(n.token_id) : null,
     configured: Boolean(n.token && n.token_id),
   };
@@ -113,6 +124,12 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  if (op === "ports") {
+    const n = dbGetNode(id);
+    if (!n) return err("node tidak ada", 404);
+    return NextResponse.json(dbListNodePorts(n.id));
+  }
+
   if (op === "config") {
     const n = dbGetNode(id);
     if (!n) return err("node tidak ada", 404);
@@ -129,6 +146,22 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return err("hanya owner", 403);
+  const url = new URL(req.url);
+
+  // Tambah satu alokasi port ke kolam node.
+  if (url.searchParams.get("op") === "ports") {
+    const node = dbGetNode(Number(url.searchParams.get("id")));
+    if (!node) return err("node tidak ada", 404);
+    const raw = (await req.json().catch(() => ({}))) as { port?: number; public_port?: number | null; note?: string | null };
+    try {
+      const row = dbAddNodePort(node.id, { port: raw.port, public_port: raw.public_port, note: raw.note });
+      audit("wings.node.port.add", "node", "ok", { node: node.id, port: row.port, public: row.public_port });
+      return NextResponse.json({ ok: true, port: row }, { status: 201 });
+    } catch (e) {
+      return err((e as Error).message);
+    }
+  }
+
   const body = (await req.json().catch(() => ({}))) as {
     name?: string;
     fqdn?: string;
@@ -140,8 +173,6 @@ export async function POST(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
-    port_start?: number;
-    port_end?: number;
   };
 
   const name = String(body.name ?? "").trim();
@@ -155,8 +186,6 @@ export async function POST(req: NextRequest) {
   if (domain instanceof Error) return err(domain.message);
   const publicHost = checkHost(body.public_host);
   if (publicHost instanceof Error) return err(publicHost.message);
-  const range = checkRange(body.port_start, body.port_end);
-  if (range instanceof Error) return err(range.message);
 
   const id = dbInsertNode({
     uuid: randomUUID(),
@@ -170,8 +199,6 @@ export async function POST(req: NextRequest) {
     public_host: publicHost,
     memory_mb: Math.max(0, Math.floor(Number(body.memory_mb) || 0)),
     disk_mb: Math.max(0, Math.floor(Number(body.disk_mb) || 0)),
-    port_start: range.start,
-    port_end: range.end,
     // Token baru: Wings memakai pasangan ini untuk memanggil panel.
     token_id: randomBytes(24).toString("base64").slice(0, 32),
     token: randomBytes(48).toString("base64").slice(0, 64),
@@ -183,6 +210,32 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return err("hanya owner", 403);
+  const url = new URL(req.url);
+
+  if (url.searchParams.get("op") === "ports") {
+    const nodeId = Number(url.searchParams.get("id"));
+    const portId = Number(url.searchParams.get("port_id"));
+    const node = dbGetNode(nodeId);
+    if (!node) return err("node tidak ada", 404);
+    const rows = dbListNodePorts(node.id);
+    const cur = rows.find((r) => r.id === portId);
+    if (!cur) return err("alokasi tidak ada", 404);
+    const body = (await req.json().catch(() => ({}))) as { public_port?: number | null; note?: string | null };
+    if (body.public_port !== undefined) {
+      // Port publik baru tak boleh kembar dengan alokasi lain di node ini.
+      if (body.public_port) {
+        const clash = rows.find((r) => r.id !== portId && r.public_port === Math.floor(Number(body.public_port)));
+        if (clash) return err(`port publik ${body.public_port} sudah dipakai port ${clash.port}`);
+      }
+      if (body.public_port && (Number(body.public_port) < 1 || Number(body.public_port) > 65535)) {
+        return err("port publik harus 1–65535");
+      }
+    }
+    dbUpdateNodePort(portId, body);
+    audit("wings.node.port.update", "node", "ok", { node: node.id, port: cur.port, ...body });
+    return NextResponse.json({ ok: true });
+  }
+
   const body = (await req.json().catch(() => ({}))) as {
     id?: number;
     name?: string;
@@ -195,8 +248,6 @@ export async function PATCH(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
-    port_start?: number;
-    port_end?: number;
     rotate_token?: boolean;
   };
   const id = Number(body.id);
@@ -230,12 +281,6 @@ export async function PATCH(req: NextRequest) {
   }
   if (body.memory_mb !== undefined) patch.memory_mb = Math.max(0, Math.floor(Number(body.memory_mb) || 0));
   if (body.disk_mb !== undefined) patch.disk_mb = Math.max(0, Math.floor(Number(body.disk_mb) || 0));
-  if (body.port_start !== undefined || body.port_end !== undefined) {
-    const range = checkRange(body.port_start ?? n.port_start, body.port_end ?? n.port_end);
-    if (range instanceof Error) return err(range.message);
-    patch.port_start = range.start;
-    patch.port_end = range.end;
-  }
   if (body.rotate_token) {
     patch.token_id = randomBytes(24).toString("base64").slice(0, 32);
     patch.token = randomBytes(48).toString("base64").slice(0, 64);
@@ -250,7 +295,16 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const me = await requireUser();
   if (!me || me.role !== "owner") return err("hanya owner", 403);
-  const id = Number(new URL(req.url).searchParams.get("id"));
+  const url = new URL(req.url);
+
+  if (url.searchParams.get("op") === "ports") {
+    const r = dbDeleteNodePort(Number(url.searchParams.get("port_id")));
+    if (!r.ok) return err(r.reason ?? "gagal menghapus", 409);
+    audit("wings.node.port.delete", "node", "ok", { port_id: url.searchParams.get("port_id") });
+    return NextResponse.json({ ok: true });
+  }
+
+  const id = Number(url.searchParams.get("id"));
   const n = dbGetNode(id);
   if (!n) return err("node tidak ada", 404);
   if (dbListNodes().length === 1) return err("node terakhir tidak bisa dihapus");
@@ -270,17 +324,6 @@ function checkHost(v: unknown): string | Error {
   if (h && !HOST_RE.test(h)) return new Error("host publik tidak valid — contoh: 173.212.202.60 atau play.masivastore.my.id");
   return h;
 }
-/** Rentang port alokasi node; 0/0 = pakai default 25600 ke atas tanpa batas. */
-function checkRange(a: unknown, b: unknown): { start: number; end: number } | Error {
-  const start = Math.floor(Number(a) || 0);
-  const end = Math.floor(Number(b) || 0);
-  for (const [k, v] of [["awal", start], ["akhir", end]] as const) {
-    if (v && (v < 1 || v > 65535)) return new Error(`port ${k} harus 1–65535`);
-  }
-  if (start && end && end < start) return new Error("port akhir harus ≥ port awal");
-  return { start, end };
-}
-
 function checkDomain(v: unknown): string | Error {
   const d = String(v ?? "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
   if (d && !DOMAIN_RE.test(d)) return new Error("domain tidak valid — contoh: play.masivastore.my.id");

@@ -22,6 +22,15 @@ type Alloc = {
   srv: string | null;
 };
 
+type PoolPort = {
+  id: number;
+  node_id: number;
+  port: number;
+  public_port: number | null;
+  note: string | null;
+  server_uuid: string | null;
+};
+
 type Sys = {
   node: { id: number; name: string; fqdn: string; scheme: string; daemon_port: number };
   nodes: { id: number; name: string; fqdn: string }[];
@@ -31,8 +40,7 @@ type Sys = {
   token_id_masked: string | null;
   domain: string;
   public_host: string;
-  port_start: number;
-  port_end: number;
+  ports: PoolPort[];
   dns: { domain: string; addresses: string[]; error: string | null } | null;
   wings_error: string | null;
   host: { hostname: string; platform: string; arch: string; cpu_count: number; uptime_s: number };
@@ -53,8 +61,6 @@ type NodeRow = {
   behind_proxy: boolean;
   domain: string;
   public_host: string;
-  port_start: number;
-  port_end: number;
   token_id_masked: string | null;
   configured: boolean;
 };
@@ -77,8 +83,6 @@ const emptyNew = {
   sftp_port: "2022",
   domain: "",
   public_host: "",
-  port_start: "25600",
-  port_end: "25700",
 };
 
 export default function NodePage() {
@@ -89,8 +93,10 @@ export default function NodePage() {
   const [error, setError] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
   const [publicHost, setPublicHost] = useState("");
-  const [portStart, setPortStart] = useState("");
-  const [portEnd, setPortEnd] = useState("");
+  const [newPort, setNewPort] = useState("");
+  const [newPublic, setNewPublic] = useState("");
+  const [newNote, setNewNote] = useState("");
+  const [busyPort, setBusyPort] = useState(false);
   const [saving, setSaving] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [form, setForm] = useState(emptyNew);
@@ -124,8 +130,6 @@ export default function NodePage() {
       setSelected(j.node.id);
       setDomain(j.domain ?? "");
       setPublicHost(j.public_host ?? "");
-      setPortStart(j.port_start ? String(j.port_start) : "");
-      setPortEnd(j.port_end ? String(j.port_end) : "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -144,13 +148,7 @@ export default function NodePage() {
       const res = await fetch("/api/wings/system", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          node: selected,
-          domain,
-          public_host: publicHost,
-          port_start: Number(portStart) || 0,
-          port_end: Number(portEnd) || 0,
-        }),
+        body: JSON.stringify({ node: selected, domain, public_host: publicHost }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
@@ -177,8 +175,6 @@ export default function NodePage() {
           sftp_port: Number(form.sftp_port) || 2022,
           domain: form.domain,
           public_host: form.public_host,
-          port_start: Number(form.port_start) || 0,
-          port_end: Number(form.port_end) || 0,
         }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string; node?: NodeRow };
@@ -217,6 +213,64 @@ export default function NodePage() {
       show(j.ok ? "Wings merespons — node terhubung" : `Gagal: ${j.error ?? "tidak ada respons"}`, j.ok ? "ok" : "err");
     } finally {
       setTesting(false);
+    }
+  };
+
+  const addPort = async () => {
+    if (!selected) return;
+    setBusyPort(true);
+    try {
+      const res = await fetch(`/api/wings/nodes?op=ports&id=${selected}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          port: newPort ? Number(newPort) : undefined,
+          public_port: newPublic ? Number(newPublic) : null,
+          note: newNote.trim() || null,
+        }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string; port?: PoolPort };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      setNewPort("");
+      setNewPublic("");
+      setNewNote("");
+      show(`alokasi port ${j.port?.port} ditambahkan`);
+      await load(selected);
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusyPort(false);
+    }
+  };
+
+  const savePublicPort = async (row: PoolPort, value: string) => {
+    if (!selected) return;
+    try {
+      const res = await fetch(`/api/wings/nodes?op=ports&id=${selected}&port_id=${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ public_port: value ? Number(value) : null }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show(`port ${row.port}: NAT diperbarui`);
+      await load(selected);
+    } catch (e) {
+      show((e as Error).message, "err");
+    }
+  };
+
+  const removePort = async (row: PoolPort) => {
+    if (!selected) return;
+    if (!confirm(`Hapus alokasi port ${row.port}?`)) return;
+    try {
+      const res = await fetch(`/api/wings/nodes?op=ports&id=${selected}&port_id=${row.id}`, { method: "DELETE" });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show(`port ${row.port} dihapus`);
+      await load(selected);
+    } catch (e) {
+      show((e as Error).message, "err");
     }
   };
 
@@ -282,158 +336,223 @@ export default function NodePage() {
       </Panel>
 
       {sys ? (
-        <>
-          <Panel title={`Mesin: ${sys.node.name}`} sub={sys.is_local ? "panel sendiri" : "mesin terpisah"}>
-            <div className="pad">
-              <div className="grid">
-                <div className="card">
-                  <div className="k">RAM mesin</div>
-                  <div className="v">{sys.is_local ? gb(sys.memory.total - sys.memory.free) : "—"}</div>
-                  <div className="s">{sys.is_local ? `dari ${gb(sys.memory.total)}` : "lihat laporan Wings"}</div>
+        <Panel title={`Mesin: ${sys.node.name}`} sub={sys.is_local ? "panel sendiri" : "mesin terpisah"}>
+          <div className="pad">
+            <div className="grid">
+              <div className="card">
+                <div className="k">RAM mesin</div>
+                <div className="v">{sys.is_local ? gb(sys.memory.total - sys.memory.free) : "—"}</div>
+                <div className="s">{sys.is_local ? `dari ${gb(sys.memory.total)}` : "lihat laporan Wings"}</div>
+              </div>
+              <div className="card">
+                <div className="k">Disk volume</div>
+                <div className="v">{sys.is_local && sys.disk ? gb(sys.disk.total - sys.disk.free) : "—"}</div>
+                <div className="s">{sys.is_local && sys.disk ? `dari ${gb(sys.disk.total)}` : ""}</div>
+              </div>
+              <div className="card">
+                <div className="k">Server / Egg</div>
+                <div className="v">
+                  {sys.counts.servers} / {sys.counts.eggs}
                 </div>
-                <div className="card">
-                  <div className="k">Disk volume</div>
-                  <div className="v">{sys.is_local && sys.disk ? gb(sys.disk.total - sys.disk.free) : "—"}</div>
-                  <div className="s">{sys.is_local && sys.disk ? `dari ${gb(sys.disk.total)}` : ""}</div>
-                </div>
-                <div className="card">
-                  <div className="k">Server / Egg</div>
-                  <div className="v">
-                    {sys.counts.servers} / {sys.counts.eggs}
-                  </div>
-                  <div className="s">di node ini</div>
-                </div>
-                <div className="card">
-                  <div className="k">Koneksi Wings</div>
-                  <div className="v">{sys.wings_error ? "gagal" : sys.configured ? "ok" : "—"}</div>
-                  <div className="s">
-                    {sys.wings_error ?? `${sys.node.scheme}://${sys.node.fqdn}:${sys.node.daemon_port}`}
-                  </div>
+                <div className="s">di node ini</div>
+              </div>
+              <div className="card">
+                <div className="k">Koneksi Wings</div>
+                <div className="v">{sys.wings_error ? "gagal" : sys.configured ? "ok" : "—"}</div>
+                <div className="s">
+                  {sys.wings_error ?? `${sys.node.scheme}://${sys.node.fqdn}:${sys.node.daemon_port}`}
                 </div>
               </div>
-              {sys.is_local ? (
-                <p className="hint" style={{ margin: "10px 0 0" }}>
-                  Uptime {uptime(sys.host.uptime_s)} · {sys.host.hostname} · {sys.host.cpu_count} CPU
-                </p>
-              ) : null}
-              <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-                <button className="s" onClick={() => void testNode()} disabled={testing}>
-                  {testing ? "menguji…" : "uji koneksi"}
-                </button>
-                <button className="s" onClick={() => void showYaml()}>
-                  config.yml node ini
-                </button>
-              </div>
-              {yaml ? (
-                <>
-                  <p className="hint" style={{ margin: "12px 0 6px" }}>
-                    Tempel ke <span className="mono">/etc/pterodactyl/config.yml</span> di mesin itu, lalu{" "}
-                    <span className="mono">systemctl enable --now wings</span>.
-                  </p>
-                  <textarea
-                    readOnly
-                    value={yaml}
-                    rows={Math.min(30, yaml.split("\n").length + 1)}
-                    className="mono"
-                    style={{ width: "100%", fontSize: 12 }}
-                    onFocus={(e) => e.currentTarget.select()}
-                  />
-                </>
-              ) : null}
             </div>
-          </Panel>
-
-          <Panel title="Domain & host publik node">
-            <div className="pad">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void saveNode();
-                }}
-              >
-                <div className="node-form" style={{ display: "grid", gap: 12, maxWidth: 520 }}>
-                  <label>
-                    <span className="hint">Host publik (yang diketik pemain)</span>
-                    <input
-                      value={publicHost}
-                      onChange={(e) => setPublicHost(e.target.value)}
-                      placeholder="173.212.202.60"
-                      className="mono"
-                      aria-label="Host publik node"
-                    />
-                  </label>
-                  <label>
-                    <span className="hint">Domain dasar (subdomain semua server menempel ke sini)</span>
-                    <input
-                      value={domain}
-                      onChange={(e) => setDomain(e.target.value)}
-                      placeholder="play.masivastore.my.id"
-                      className="mono"
-                      aria-label="Domain dasar node"
-                    />
-                  </label>
-                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                    <label>
-                      <span className="hint">Port alokasi awal</span>
-                      <input
-                        value={portStart}
-                        onChange={(e) => setPortStart(e.target.value.replace(/\D/g, ""))}
-                        placeholder="25600"
-                        style={{ width: 130 }}
-                        aria-label="Port alokasi awal"
-                      />
-                    </label>
-                    <label>
-                      <span className="hint">Port alokasi akhir</span>
-                      <input
-                        value={portEnd}
-                        onChange={(e) => setPortEnd(e.target.value.replace(/\D/g, ""))}
-                        placeholder="25700"
-                        style={{ width: 130 }}
-                        aria-label="Port alokasi akhir"
-                      />
-                    </label>
-                  </div>
-                  <div>
-                    <button type="submit" className="p" disabled={saving}>
-                      {saving ? "menyimpan…" : "Simpan"}
-                    </button>
-                  </div>
-                </div>
-              </form>
+            {sys.is_local ? (
               <p className="hint" style={{ margin: "10px 0 0" }}>
-                <b>Rentang port</b> = kolam alokasi node ini. Server baru otomatis dapat port kosong
-                pertama di rentang itu (kosongkan = 25600–65535) dan subdomain otomatis dari nama
-                server (<span className="mono">survival-2</span> →{" "}
-                <span className="mono">survival-2.&lt;domain&gt;</span>).
+                Uptime {uptime(sys.host.uptime_s)} · {sys.host.hostname} · {sys.host.cpu_count} CPU
               </p>
-              <p className="hint" style={{ margin: "6px 0 0" }}>
-                Host publik dipakai untuk alamat tanpa subdomain (<span className="mono">host:port</span>) — isi IP VPS
-                kalau node di balik NAT. Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span>{" "}
-                (subdomain diatur per server di tab Startup). Domain ini butuh <b>A record</b> ke host publik, dan tiap
-                server yang mau dipanggil tanpa port butuh <b>record SRV</b>.
-              </p>
-              {sys.dns ? (
-                <p className="hint" style={{ margin: "8px 0 0" }}>
-                  {sys.dns.error
-                    ? `DNS ${sys.dns.domain}: belum ter-resolve (${sys.dns.error}) — pasang A record dulu.`
-                    : `DNS ${sys.dns.domain} → ${sys.dns.addresses.join(", ")}`}
-                </p>
-              ) : null}
+            ) : null}
+            <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+              <button className="s" onClick={() => void testNode()} disabled={testing}>
+                {testing ? "menguji…" : "uji koneksi"}
+              </button>
+              <button className="s" onClick={() => void showYaml()}>
+                config.yml node ini
+              </button>
             </div>
-          </Panel>
+            {yaml ? (
+              <>
+                <p className="hint" style={{ margin: "12px 0 6px" }}>
+                  Tempel ke <span className="mono">/etc/pterodactyl/config.yml</span> di mesin itu, lalu{" "}
+                  <span className="mono">systemctl enable --now wings</span>.
+                </p>
+                <textarea
+                  readOnly
+                  value={yaml}
+                  rows={Math.min(30, yaml.split("\n").length + 1)}
+                  className="mono"
+                  style={{ width: "100%", fontSize: 12 }}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              </>
+            ) : null}
+          </div>
 
-          <Panel
-            title="Alokasi port & alamat"
-            sub={`${sys.allocations.length} server`}
-            right={
-              <Link href="/servers" style={{ textDecoration: "none" }}>
-                Kelola server
-              </Link>
-            }
-          >
+          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
+            <h3 style={{ margin: "0 0 10px" }}>Domain &amp; host publik</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveNode();
+              }}
+            >
+              <div className="node-form" style={{ display: "grid", gap: 12, maxWidth: 520 }}>
+                <label>
+                  <span className="hint">Host publik (yang diketik pemain)</span>
+                  <input
+                    value={publicHost}
+                    onChange={(e) => setPublicHost(e.target.value)}
+                    placeholder="173.212.202.60"
+                    className="mono"
+                    aria-label="Host publik node"
+                  />
+                </label>
+                <label>
+                  <span className="hint">Domain dasar (subdomain semua server menempel ke sini)</span>
+                  <input
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                    placeholder="play.masivastore.my.id"
+                    className="mono"
+                    aria-label="Domain dasar node"
+                  />
+                </label>
+                <div>
+                  <button type="submit" className="p" disabled={saving}>
+                    {saving ? "menyimpan…" : "Simpan"}
+                  </button>
+                </div>
+              </div>
+            </form>
+            <p className="hint" style={{ margin: "10px 0 0" }}>
+              Host publik dipakai untuk alamat tanpa subdomain (<span className="mono">host:port</span>) — isi IP VPS
+              kalau node di balik NAT. Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span>{" "}
+              (subdomain dibuat otomatis dari nama server). Domain ini butuh <b>A record</b> ke host publik, dan tiap
+              server yang mau dipanggil tanpa port butuh <b>record SRV</b>.
+            </p>
+            {sys.dns ? (
+              <p className="hint" style={{ margin: "8px 0 0" }}>
+                {sys.dns.error
+                  ? `DNS ${sys.dns.domain}: belum ter-resolve (${sys.dns.error}) — pasang A record dulu.`
+                  : `DNS ${sys.dns.domain} → ${sys.dns.addresses.join(", ")}`}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
+            <h3 style={{ margin: "0 0 10px" }}>Alokasi port ({sys.ports.length})</h3>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addPort();
+              }}
+              style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}
+            >
+              <label>
+                <span className="hint">Port internal (Wings bind)</span>
+                <input
+                  value={newPort}
+                  onChange={(e) => setNewPort(e.target.value.replace(/\D/g, ""))}
+                  placeholder="otomatis"
+                  style={{ width: 140 }}
+                  aria-label="Port internal baru"
+                />
+              </label>
+              <label>
+                <span className="hint">Port publik (NAT, opsional)</span>
+                <input
+                  value={newPublic}
+                  onChange={(e) => setNewPublic(e.target.value.replace(/\D/g, ""))}
+                  placeholder="sama"
+                  style={{ width: 150 }}
+                  aria-label="Port publik alokasi baru"
+                />
+              </label>
+              <label>
+                <span className="hint">Catatan</span>
+                <input
+                  value={newNote}
+                  onChange={(e) => setNewNote(e.target.value)}
+                  placeholder="mis. java-1"
+                  style={{ width: 160 }}
+                />
+              </label>
+              <button type="submit" className="p" disabled={busyPort}>
+                {busyPort ? "menambah…" : "Tambah port"}
+              </button>
+            </form>
+            <p className="hint" style={{ margin: "10px 0 0" }}>
+              Tiap baris = satu alokasi milik node ini. Server baru mengambil alokasi bebas pertama; port internal
+              dipakai Wings untuk bind, port publik yang dibuka router (NAT). Kosongkan port internal untuk memakai
+              nomor bebas berikutnya.
+            </p>
+            {sys.ports.length === 0 ? (
+              <p className="mut" style={{ margin: "12px 0 0" }}>
+                belum ada alokasi — tambahkan dulu sebelum membuat server
+              </p>
+            ) : (
+              <div className="list" style={{ marginTop: 12 }}>
+                {sys.ports.map((p) => (
+                  <div key={p.id} className="row">
+                    <div className="nm">
+                      <b>
+                        <span className="mono">{p.port}</span>
+                        {p.public_port ? (
+                          <>
+                            {" · "}
+                            <span className="mono" style={{ fontSize: 12 }}>
+                              NAT {p.public_port}→{p.port}
+                            </span>
+                          </>
+                        ) : (
+                          " · tanpa NAT"
+                        )}
+                      </b>
+                      <span>
+                        {p.server_uuid ? "dipakai server" : "bebas"}
+                        {p.note ? ` · ${p.note}` : ""}
+                        {p.server_uuid ? (
+                          <>
+                            {" · "}
+                            <Link href={`/servers/${p.server_uuid}`} style={{ color: "inherit" }}>
+                              buka server
+                            </Link>
+                          </>
+                        ) : null}
+                      </span>
+                    </div>
+                    <div className="acts" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <input
+                        defaultValue={p.public_port ? String(p.public_port) : ""}
+                        placeholder="port publik"
+                        aria-label={`Port publik untuk ${p.port}`}
+                        style={{ width: 120 }}
+                        onBlur={(e) => {
+                          const v = e.currentTarget.value.replace(/\D/g, "");
+                          if (v !== String(p.public_port ?? "")) void savePublicPort(p, v);
+                        }}
+                      />
+                      <button className="s" onClick={() => void removePort(p)} disabled={Boolean(p.server_uuid)}>
+                        hapus
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
+            <h3 style={{ margin: "0 0 10px" }}>Alamat server ({sys.allocations.length})</h3>
             {sys.allocations.length === 0 ? (
-              <p className="pad mut">belum ada server di node ini</p>
+              <p className="mut">belum ada server di node ini</p>
             ) : (
               <div className="list">
                 {sys.allocations.map((a) => (
@@ -472,118 +591,103 @@ export default function NodePage() {
                 ))}
               </div>
             )}
-            <p className="pad mut" style={{ fontSize: 12 }}>
-              Port publik = yang dibuka router. Wings selalu bind ke port internal (alokasi). Tanpa NAT, biarkan port
-              publik kosong. Pemain cukup mengetik hostname bila SRV terpasang; tanpa SRV tulis{" "}
-              <span className="mono">hostname:port</span>.
+            <p className="hint" style={{ margin: "10px 0 0" }}>
+              Pemain cukup mengetik hostname bila SRV terpasang; tanpa SRV tulis{" "}
+              <span className="mono">hostname:port</span>. Semua server di node ini juga bisa dikelola dari{" "}
+              <Link href="/servers">Servers</Link>.
             </p>
-          </Panel>
-        </>
-      ) : null}
+          </div>
 
-      <Panel title="Tambah node (mesin lain)">
-        <div className="pad">
-          <p className="hint" style={{ margin: "0 0 12px" }}>
-            Wings tidak dipasang dari panel. Di mesin baru: pasang paket Wings, tempel{" "}
-            <span className="mono">config.yml</span> dari tombol di atas, lalu jalankan service-nya. Wings memanggil panel
-            ini sendiri (<span className="mono">GET /api/remote/servers</span>) dan hanya menerima server yang ditugaskan
-            ke node itu.
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void createNode();
-            }}
-            style={{ display: "grid", gap: 12, maxWidth: 620 }}
-          >
-            <label>
-              <span className="hint">Nama node</span>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="node2" />
-            </label>
-            <label>
-              <span className="hint">FQDN / IP yang dijangkau panel</span>
-              <input
-                value={form.fqdn}
-                onChange={(e) => setForm({ ...form, fqdn: e.target.value })}
-                placeholder="node2.masivastore.my.id"
-                className="mono"
-              />
-            </label>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <div className="pad" style={{ borderTop: "1px solid var(--border)" }}>
+            <h3 style={{ margin: "0 0 10px" }}>Tambah node (mesin lain)</h3>
+            <p className="hint" style={{ margin: "0 0 12px" }}>
+              Wings tidak dipasang dari panel. Di mesin baru: pasang paket Wings, tempel{" "}
+              <span className="mono">config.yml</span> dari tombol di atas, lalu jalankan service-nya. Wings memanggil
+              panel ini sendiri (<span className="mono">GET /api/remote/servers</span>) dan hanya menerima server yang
+              ditugaskan ke node itu.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createNode();
+              }}
+              style={{ display: "grid", gap: 12, maxWidth: 620 }}
+            >
               <label>
-                <span className="hint">Skema</span>
-                <select value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}>
-                  <option value="http">http</option>
-                  <option value="https">https</option>
-                </select>
-              </label>
-              <label>
-                <span className="hint">Daemon port</span>
+                <span className="hint">Nama node</span>
                 <input
-                  value={form.daemon_port}
-                  onChange={(e) => setForm({ ...form, daemon_port: e.target.value.replace(/\D/g, "") })}
-                  style={{ width: 110 }}
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="node2"
                 />
               </label>
               <label>
-                <span className="hint">SFTP port</span>
+                <span className="hint">FQDN / IP yang dijangkau panel</span>
                 <input
-                  value={form.sftp_port}
-                  onChange={(e) => setForm({ ...form, sftp_port: e.target.value.replace(/\D/g, "") })}
-                  style={{ width: 110 }}
+                  value={form.fqdn}
+                  onChange={(e) => setForm({ ...form, fqdn: e.target.value })}
+                  placeholder="node2.masivastore.my.id"
+                  className="mono"
                 />
               </label>
-            </div>
-            <label>
-              <span className="hint">Domain dasar node (opsional)</span>
-              <input
-                value={form.domain}
-                onChange={(e) => setForm({ ...form, domain: e.target.value })}
-                placeholder="play2.masivastore.my.id"
-                className="mono"
-              />
-            </label>
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <label>
+                  <span className="hint">Skema</span>
+                  <select value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}>
+                    <option value="http">http</option>
+                    <option value="https">https</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="hint">Daemon port</span>
+                  <input
+                    value={form.daemon_port}
+                    onChange={(e) => setForm({ ...form, daemon_port: e.target.value.replace(/\D/g, "") })}
+                    style={{ width: 110 }}
+                  />
+                </label>
+                <label>
+                  <span className="hint">SFTP port</span>
+                  <input
+                    value={form.sftp_port}
+                    onChange={(e) => setForm({ ...form, sftp_port: e.target.value.replace(/\D/g, "") })}
+                    style={{ width: 110 }}
+                  />
+                </label>
+              </div>
               <label>
-                <span className="hint">Port alokasi awal</span>
+                <span className="hint">Domain dasar node (opsional)</span>
                 <input
-                  value={form.port_start}
-                  onChange={(e) => setForm({ ...form, port_start: e.target.value.replace(/\D/g, "") })}
-                  style={{ width: 130 }}
+                  value={form.domain}
+                  onChange={(e) => setForm({ ...form, domain: e.target.value })}
+                  placeholder="play2.masivastore.my.id"
+                  className="mono"
                 />
               </label>
               <label>
-                <span className="hint">Port alokasi akhir</span>
+                <span className="hint">Host publik (opsional — IP yang diketik pemain)</span>
                 <input
-                  value={form.port_end}
-                  onChange={(e) => setForm({ ...form, port_end: e.target.value.replace(/\D/g, "") })}
-                  style={{ width: 130 }}
+                  value={form.public_host}
+                  onChange={(e) => setForm({ ...form, public_host: e.target.value })}
+                  placeholder="103.x.x.x"
+                  className="mono"
                 />
               </label>
-            </div>
-            <label>
-              <span className="hint">Host publik (opsional — IP yang diketik pemain)</span>
-              <input
-                value={form.public_host}
-                onChange={(e) => setForm({ ...form, public_host: e.target.value })}
-                placeholder="103.x.x.x"
-                className="mono"
-              />
-            </label>
-            <div>
-              <button type="submit" className="p" disabled={creating || !form.name || !form.fqdn}>
-                {creating ? "menambah…" : "Tambah node"}
-              </button>
-            </div>
-          </form>
-          <p className="hint" style={{ margin: "12px 0 0" }}>
-            Node di balik NAT: panel harus bisa menjangkau <span className="mono">daemon_port</span> di mesin itu. Kalau
-            tidak, teruskan port publik ke daemon port di router, atau sambungkan antar mesin lewat WireGuard/Tailscale.
-            Token node terpilih: <span className="mono">{sys?.token_id_masked ?? "—"}</span> · UUID:{" "}
-            <span className="mono">{sys?.node_uuid ?? "—"}</span>
-          </p>
-        </div>
-      </Panel>
+              <div>
+                <button type="submit" className="p" disabled={creating || !form.name || !form.fqdn}>
+                  {creating ? "menambah…" : "Tambah node"}
+                </button>
+              </div>
+            </form>
+            <p className="hint" style={{ margin: "12px 0 0" }}>
+              Node di balik NAT: panel harus bisa menjangkau <span className="mono">daemon_port</span> di mesin itu.
+              Kalau tidak, teruskan port publik ke daemon port di router, atau sambungkan antar mesin lewat
+              WireGuard/Tailscale. Token node terpilih: <span className="mono">{sys.token_id_masked ?? "—"}</span> ·
+              UUID: <span className="mono">{sys.node_uuid ?? "—"}</span>
+            </p>
+          </div>
+        </Panel>
+      ) : null}
     </>
   );
 }

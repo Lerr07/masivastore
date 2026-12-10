@@ -118,8 +118,6 @@ export default function ServersPage() {
             egg_id: eggId,
             name: name.trim(),
             memory_mb: memory,
-            port: port ? Number(port) : undefined,
-            public_port: publicPort ? Number(publicPort) : null,
             owner_id: ownerId === "" ? null : ownerId,
             node_id: nodeId === "" ? null : nodeId,
           }),
@@ -132,8 +130,6 @@ export default function ServersPage() {
         show(`server dibuat — ${alamat}`);
       }
       setName("");
-      setPort("");
-      setPublicPort("");
       void load();
     } catch (e) {
       show((e as Error).message, "err");
@@ -234,19 +230,12 @@ export default function ServersPage() {
                   <span className="hint">RAM (MB)</span>
                   <input type="number" min={256} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
                 </label>
-                <label>
-                  <span className="hint">Port (kosong = otomatis dari node)</span>
-                  <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="otomatis" style={{ width: 150 }} />
-                </label>
-                <label>
-                  <span className="hint">Port publik (NAT, kosong = tanpa NAT)</span>
-                  <input
-                    value={publicPort}
-                    onChange={(e) => setPublicPort(e.target.value.replace(/\D/g, ""))}
-                    placeholder="sama"
-                    style={{ width: 150 }}
-                  />
-                </label>
+                <div style={{ alignSelf: "end", paddingBottom: 6 }}>
+                  <span className="hint">
+                    Port + port publik diambil otomatis dari kolam alokasi node (atur di tab{" "}
+                    <Link href="/node">Node</Link>)
+                  </span>
+                </div>
               </div>
               {nodes.length > 1 ? (
                 <label>

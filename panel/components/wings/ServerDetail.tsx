@@ -116,7 +116,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
     try {
       await api(`/api/wings/server`, {
         method: "PATCH",
-        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, allocation_port: port, public_port: publicPort === "" ? null : Number(publicPort), domain: domain.trim() || null, startup, env }),
+        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, domain: domain.trim() || null, startup, env }),
       });
       show("tersimpan — berlaku pada start berikutnya");
       void load();
@@ -287,22 +287,20 @@ export function ServerDetail({ uuid }: { uuid: string }) {
                 <span className="hint">CPU % (0 = bebas)</span>
                 <input type="number" min={0} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} style={{ width: 120 }} />
               </label>
-              <label>
-                <span className="hint">Port host / internal (Wings bind)</span>
-                <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} style={{ width: 130 }} />
-              </label>
-              <label>
-                <span className="hint">Port publik (NAT, kosong = sama)</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={publicPort}
-                  onChange={(e) => setPublicPort(e.target.value === "" ? "" : Number(e.target.value))}
-                  placeholder={String(port || "")}
-                  style={{ width: 140 }}
-                />
-              </label>
+              <div>
+                <span className="hint" style={{ display: "block", marginBottom: 4 }}>
+                  Port (dari kolam alokasi node)
+                </span>
+                <span className="mono">
+                  bind :{srv.allocation_port}
+                  {srv.public_port && srv.public_port !== srv.allocation_port
+                    ? ` · publik :${srv.public_port} (NAT)`
+                    : " · tanpa NAT"}
+                </span>
+                <p className="hint" style={{ margin: "4px 0 0" }}>
+                  Port dan padanan NAT diatur di tab <Link href="/node">Node</Link>, bukan per server.
+                </p>
+              </div>
             </div>
             <label>
               <span className="hint">Subdomain (kosongkan untuk hanya host:port)</span>
