@@ -14,9 +14,11 @@ type Alloc = {
   name: string;
   ip: string;
   port: number;
+  public_port: number | null;
   extra_ports: number[];
   label: string | null;
   hostname: string | null;
+  connect: string;
   srv: string | null;
 };
 
@@ -25,6 +27,7 @@ type Sys = {
   node_uuid: string | null;
   token_id_masked: string | null;
   domain: string;
+  public_host: string;
   dns: { domain: string; addresses: string[]; error: string | null } | null;
   wings_error: string | null;
   host: { hostname: string; platform: string; arch: string; cpu_count: number; uptime_s: number };
@@ -49,6 +52,7 @@ export default function NodePage() {
   const [sys, setSys] = useState<Sys | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [domain, setDomain] = useState("");
+  const [publicHost, setPublicHost] = useState("");
   const [saving, setSaving] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
 
@@ -68,6 +72,7 @@ export default function NodePage() {
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
       setSys(j);
       setDomain(j.domain ?? "");
+      setPublicHost(j.public_host ?? "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -77,17 +82,17 @@ export default function NodePage() {
     void load();
   }, [load]);
 
-  const saveDomain = async () => {
+  const saveNode = async () => {
     setSaving(true);
     try {
       const res = await fetch("/api/wings/system", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain }),
+        body: JSON.stringify({ domain, public_host: publicHost }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      show("Domain dasar disimpan");
+      show("Pengaturan node disimpan");
       await load();
     } catch (e) {
       show((e as Error).message, "err");
@@ -151,30 +156,47 @@ export default function NodePage() {
             </div>
           </div>
 
-          <Panel title="Domain dasar node">
+          <Panel title="Domain & host publik node">
             <div className="pad">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void saveDomain();
+                  void saveNode();
                 }}
               >
-                <div className="node-form">
-                  <input
-                    value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
-                    placeholder="play.masivastore.my.id"
-                    aria-label="Domain dasar node"
-                  />
-                  <button type="submit" className="p" disabled={saving}>
-                    {saving ? "menyimpan…" : "Simpan"}
-                  </button>
+                <div className="node-form" style={{ display: "grid", gap: 12, maxWidth: 520 }}>
+                  <label>
+                    <span className="hint">Host publik (yang diketik pemain)</span>
+                    <input
+                      value={publicHost}
+                      onChange={(e) => setPublicHost(e.target.value)}
+                      placeholder="173.212.202.60"
+                      className="mono"
+                      aria-label="Host publik node"
+                    />
+                  </label>
+                  <label>
+                    <span className="hint">Domain dasar (subdomain semua server menempel ke sini)</span>
+                    <input
+                      value={domain}
+                      onChange={(e) => setDomain(e.target.value)}
+                      placeholder="play.masivastore.my.id"
+                      className="mono"
+                      aria-label="Domain dasar node"
+                    />
+                  </label>
+                  <div>
+                    <button type="submit" className="p" disabled={saving}>
+                      {saving ? "menyimpan…" : "Simpan"}
+                    </button>
+                  </div>
                 </div>
               </form>
               <p className="hint" style={{ margin: "10px 0 0" }}>
-                Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span> (diatur per server di tab Startup).
-                Domain ini harus punya <b>A record</b> ke IP node, dan tiap server yang mau dipanggil tanpa port butuh{" "}
-                <b>record SRV</b> di bawah.
+                Host publik dipakai untuk alamat tanpa subdomain (<span className="mono">host:port</span>) — isi IP VPS
+                kalau node di balik NAT. Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span>{" "}
+                (subdomain diatur per server di tab Startup). Domain ini butuh <b>A record</b> ke host publik, dan tiap
+                server yang mau dipanggil tanpa port butuh <b>record SRV</b>.
               </p>
               {sys.dns ? (
                 <p className="hint" style={{ margin: "8px 0 0" }}>
@@ -186,41 +208,94 @@ export default function NodePage() {
             </div>
           </Panel>
 
-          <Panel title="Alamat pemain per server">
-            <div className="list">
-              {sys.allocations.length === 0 ? <p className="pad mut">belum ada server</p> : null}
-              {sys.allocations.map((a) => (
-                <div key={a.uuid} className="row">
-                  <div className="nm">
-                    <Link href={`/servers/${a.uuid}`} style={{ color: "inherit", textDecoration: "none" }}>
-                      <b>{a.name}</b>
-                    </Link>
-                    <span>
-                      {a.hostname ? (
-                        <>
-                          <span className="mono">{a.hostname}</span> · {a.ip}:{a.port}
-                        </>
-                      ) : (
-                        <>
-                          <span className="mono">
-                            {a.ip}:{a.port}
-                          </span>
-                          {" "}· belum ada subdomain
-                        </>
-                      )}
-                    </span>
-                    {a.srv ? (
-                      <span className="mono" style={{ fontSize: 11.5 }}>
-                        SRV: {a.srv}
+          <Panel
+            title="Alokasi port & alamat"
+            sub={`${sys.allocations.length} server`}
+            right={
+              <Link href="/servers" style={{ textDecoration: "none" }}>
+                Kelola server
+              </Link>
+            }
+          >
+            {sys.allocations.length === 0 ? (
+              <p className="pad mut">belum ada server</p>
+            ) : (
+              <div className="list">
+                {sys.allocations.map((a) => (
+                  <div key={a.uuid} className="row">
+                    <div className="nm">
+                      <b>
+                        <Link href={`/servers/${a.uuid}`} style={{ color: "inherit", textDecoration: "none" }}>
+                          {a.name}
+                        </Link>
+                      </b>
+                      <span>
+                        pemain: <span className="mono">{a.connect}</span>
+                        {" · "}wings bind <span className="mono">{a.ip}:{a.port}</span>
+                        {a.public_port && a.public_port !== a.port ? (
+                          <>
+                            {" · "}NAT <span className="mono">{a.public_port}→{a.port}</span>
+                          </>
+                        ) : null}
+                        {a.srv ? (
+                          <>
+                            <br />
+                            <span className="mono" style={{ fontSize: 11.5 }}>
+                              {a.srv}
+                            </span>
+                          </>
+                        ) : null}
                       </span>
-                    ) : null}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
             <p className="pad mut" style={{ fontSize: 12 }}>
-              Pemain cukup mengetik hostname — port diambil dari record SRV. Tanpa SRV, pemain menulis hostname:port.
+              Port publik = yang dibuka router. Wings selalu bind ke port internal (alokasi). Tanpa NAT, biarkan port
+              publik kosong. Pemain cukup mengetik hostname bila SRV terpasang; tanpa SRV tulis{" "}
+              <span className="mono">hostname:port</span>.
             </p>
+          </Panel>
+
+          <Panel title="Menambah node baru">
+            <div className="pad">
+              <p className="hint" style={{ margin: "0 0 10px" }}>
+                Panel ini satu node: Wings harus terpasang di mesin yang sama dengan panel (WINGS_URL default{" "}
+                <span className="mono">http://127.0.0.1:8080</span>). Node kedua butuh kolom node per server di skema —
+                belum ada. Untuk mesin lain, pasang Wings manual lalu arahkan panel ke situ.
+              </p>
+              <ol className="hint" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
+                <li>
+                  Di VPS: <span className="mono">bash &lt;(curl -sSL https://pterodactyl.io/wings.asc)</span> atau unduh
+                  binary <span className="mono">wings</span> versi terbaru →{" "}
+                  <span className="mono">/usr/local/bin/wings</span>.
+                </li>
+                <li>
+                  Buat <span className="mono">/etc/pterodactyl/config.yml</span> dari tombol{" "}
+                  <b>Auto-deploy</b> di panel Pterodactyl asli, atau tulis manual: <span className="mono">uuid</span>,{" "}
+                  <span className="mono">token_id</span>, <span className="mono">token</span>, lalu{" "}
+                  <span className="mono">api.port: 8080</span>.
+                </li>
+                <li>
+                  <span className="mono">systemctl enable --now wings</span>; cek{" "}
+                  <span className="mono">systemctl status wings</span>.
+                </li>
+                <li>
+                  Tempel <span className="mono">uuid</span>, <span className="mono">token_id</span>,{" "}
+                  <span className="mono">token</span> ke panel ini lewat{" "}
+                  <span className="mono">POST /api/wings/node</span> (hanya owner) — setelah itu status di panel{" "}
+                  <b>Koneksi Wings</b> jadi “terhubung”.
+                </li>
+                <li>
+                  Buka port game di firewall/router, lalu daftarkan alokasinya per server di tab <b>Startup</b> server.
+                </li>
+              </ol>
+              <p className="hint" style={{ margin: "10px 0 0" }}>
+                Token node: <span className="mono">{sys.token_id_masked ?? "—"}</span> · UUID:{" "}
+                <span className="mono">{sys.node_uuid ?? "—"}</span>
+              </p>
+            </div>
           </Panel>
 
           <Panel title="Koneksi Wings">

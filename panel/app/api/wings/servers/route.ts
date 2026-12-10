@@ -47,6 +47,7 @@ export async function GET() {
         image: srv.image,
         memory_mb: srv.memory_mb,
         allocation: `${srv.allocation_ip}:${srv.allocation_port}`,
+        public_port: srv.public_port ?? null,
         state,
         install_status: srv.status,
         domain: srv.domain,
@@ -70,6 +71,7 @@ export async function POST(req: NextRequest) {
     cpu_percent?: number;
     port?: number;
     ip?: string;
+    public_port?: number | null;
     env?: Record<string, string>;
     image?: string;
     start?: boolean;
@@ -99,6 +101,7 @@ export async function POST(req: NextRequest) {
     cpu_percent: body.cpu_percent ?? 0,
     allocation_ip: body.ip ?? "0.0.0.0",
     allocation_port: port,
+    public_port: body.public_port ? Math.floor(body.public_port) : null,
     owner_id: body.owner_id ?? null,
     env: body.env ?? {},
     skip_install: Boolean(body.skip_install),

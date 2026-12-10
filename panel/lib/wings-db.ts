@@ -59,6 +59,10 @@ export function ensureWingsSchema(): void {
   // owner_id: pemilik server (users.id). NULL = milik admin panel, tidak
   // pernah tampil ke klien. Ini satu-satunya penentu "server siapa".
   if (!cols.includes("owner_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN owner_id INTEGER");
+  // public_port: port yang dilihat pemain. Di VPS NAT, Wings bind ke
+  // allocation_port (internal) sementara router meneruskan public_port → internal.
+  // NULL/kosong = pakai allocation_port apa adanya.
+  if (!cols.includes("public_port")) db.exec("ALTER TABLE wings_servers ADD COLUMN public_port INTEGER");
 }
 
 // ---------- node_config (token Wings) ----------
@@ -90,11 +94,38 @@ export function getNodeDomain(): string {
   return (row?.value ?? "").trim().toLowerCase();
 }
 
+/** IP/host publik node yang dilihat pemain (mis. IP VPS di balik NAT). */
+export function getNodePublicHost(): string {
+  ensureWingsSchema();
+  const row = getDb().prepare("SELECT value FROM node_config WHERE key = 'public_host'").get() as
+    | { value: string }
+    | undefined;
+  return (row?.value ?? "").trim();
+}
+
+/** Port publik yang sudah dipakai server lain — untuk cegah bentrok di panel. */
+export function dbUsedPublicPorts(exceptUuid?: string): number[] {
+  ensureWingsSchema();
+  const rows = (
+    exceptUuid
+      ? getDb().prepare("SELECT public_port FROM wings_servers WHERE public_port IS NOT NULL AND uuid <> ?").all(exceptUuid)
+      : getDb().prepare("SELECT public_port FROM wings_servers WHERE public_port IS NOT NULL").all()
+  ) as Array<{ public_port: number }>;
+  return rows.map((r) => Number(r.public_port));
+}
+
 export function setNodeDomain(domain: string): void {
   ensureWingsSchema();
   getDb()
     .prepare("INSERT INTO node_config(key,value) VALUES('domain',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
     .run(domain.trim().toLowerCase());
+}
+
+export function setNodePublicHost(host: string): void {
+  ensureWingsSchema();
+  getDb()
+    .prepare("INSERT INTO node_config(key,value) VALUES('public_host',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+    .run(host.trim());
 }
 
 /** Hostname lengkap server: <domain server>.<domain dasar node>, atau null. */
@@ -103,6 +134,25 @@ export function serverHostname(srv: Pick<WingsServer, "domain">, nodeDomain = ge
   if (!label) return null;
   if (label.includes(".")) return label;
   return nodeDomain ? `${label}.${nodeDomain}` : null;
+}
+
+/**
+ * Alamat yang diketik pemain. Di balik NAT, port publik ≠ port yang di-bind
+ * Wings, jadi tampilkan public_port lebih dulu dan sebut port internal sebagai
+ * keterangan admin.
+ */
+export function serverAddress(
+  srv: Pick<WingsServer, "domain" | "allocation_port" | "public_port">,
+  opts: { nodeDomain?: string; publicHost?: string } = {},
+): { hostname: string | null; host: string; port: number; internalPort: number; domainPort: number | null } {
+  const nodeDomain = opts.nodeDomain ?? getNodeDomain();
+  const publicHost = opts.publicHost ?? getNodePublicHost();
+  const hostname = serverHostname(srv, nodeDomain);
+  const internalPort = srv.allocation_port;
+  const port = srv.public_port ?? internalPort;
+  // Port yang harus ditulis di record SRV: tanpa NAT itu port internal,
+  // dengan NAT itu port publik.
+  return { hostname, host: hostname ?? (publicHost || "0.0.0.0"), port, internalPort, domainPort: port };
 }
 
 // ---------- eggs ----------
@@ -152,6 +202,7 @@ type WsRow = {
   io_weight: number;
   allocation_ip: string;
   allocation_port: number;
+  public_port?: number | null;
   domain?: string | null;
   owner_id?: number | null;
   extra_ports: string;
@@ -176,6 +227,7 @@ function rowToWingsServer(r: WsRow, egg: EggRecord): WingsServer {
     io_weight: r.io_weight,
     allocation_ip: r.allocation_ip,
     allocation_port: r.allocation_port,
+    public_port: r.public_port ?? null,
     domain: r.domain ?? null,
     owner_id: r.owner_id ?? null,
     extra_ports: JSON.parse(r.extra_ports || "[]") as number[],
@@ -225,6 +277,8 @@ export type NewWingsServer = {
   io_weight?: number;
   allocation_ip?: string;
   allocation_port: number;
+  /** Port publik (NAT). Kosong = sama dengan allocation_port. */
+  public_port?: number | null;
   owner_id?: number | null;
   extra_ports?: number[];
   env?: Record<string, string>;
@@ -239,8 +293,8 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   const now = new Date().toISOString();
   getDb()
     .prepare(
-      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,public_port,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       uuid,
@@ -257,6 +311,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       input.io_weight ?? 500,
       input.allocation_ip ?? "0.0.0.0",
       input.allocation_port,
+      input.public_port ?? null,
       input.owner_id ?? null,
       JSON.stringify(input.extra_ports ?? []),
       JSON.stringify(input.env ?? {}),
@@ -285,6 +340,7 @@ export type WingsServerPatch = {
   disk_mb?: number;
   cpu_percent?: number;
   allocation_port?: number;
+  public_port?: number | null;
   domain?: string | null;
   owner_id?: number | null;
   suspended?: boolean;
@@ -308,6 +364,7 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
   if (patch.disk_mb !== undefined) put("disk_mb", patch.disk_mb);
   if (patch.cpu_percent !== undefined) put("cpu_percent", patch.cpu_percent);
   if (patch.allocation_port !== undefined) put("allocation_port", patch.allocation_port);
+  if (patch.public_port !== undefined) put("public_port", patch.public_port);
   if (patch.domain !== undefined) put("domain", patch.domain);
   if (patch.owner_id !== undefined) put("owner_id", patch.owner_id);
   if (patch.suspended !== undefined) put("suspended", patch.suspended ? 1 : 0);

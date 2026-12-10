@@ -30,6 +30,7 @@ type Srv = {
   cpu_percent: number;
   allocation_ip: string;
   allocation_port: number;
+  public_port: number | null;
   domain: string | null;
   owner_id: number | null;
   can_manage: boolean;
@@ -67,6 +68,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   const [disk, setDisk] = useState(0);
   const [cpu, setCpu] = useState(0);
   const [port, setPort] = useState(0);
+  const [publicPort, setPublicPort] = useState<number | "">("");
   const [startup, setStartup] = useState("");
   const [domain, setDomain] = useState("");
   const [env, setEnv] = useState<Record<string, string>>({});
@@ -81,6 +83,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       setDisk(s.disk_mb);
       setCpu(s.cpu_percent);
       setPort(s.allocation_port);
+      setPublicPort(s.public_port ?? "");
       setStartup(s.startup ?? s.egg.startup ?? "");
       setDomain(s.domain ?? "");
       setEnv(s.env ?? {});
@@ -110,7 +113,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
     try {
       await api(`/api/wings/server`, {
         method: "PATCH",
-        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, allocation_port: port, domain: domain.trim() || null, startup, env }),
+        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, allocation_port: port, public_port: publicPort === "" ? null : Number(publicPort), domain: domain.trim() || null, startup, env }),
       });
       show("tersimpan — berlaku pada start berikutnya");
       void load();
@@ -159,7 +162,14 @@ export function ServerDetail({ uuid }: { uuid: string }) {
           </p>
           <h1>{srv.name}</h1>
           <p>
-            {srv.egg.name} · {srv.allocation_ip}:{srv.allocation_port}
+            {srv.egg.name} ·{" "}
+            <span className="mono">
+              {srv.allocation_ip}:{srv.public_port ?? srv.allocation_port}
+            </span>
+            {srv.public_port && srv.public_port !== srv.allocation_port ? (
+              <> (NAT → {srv.allocation_port})</>
+            ) : null}
+            {srv.domain ? ` · ${srv.domain}` : ""}
             {srv.status ? ` · ${srv.status}` : ""}
           </p>
         </div>
@@ -274,8 +284,20 @@ export function ServerDetail({ uuid }: { uuid: string }) {
                 <input type="number" min={0} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} style={{ width: 120 }} />
               </label>
               <label>
-                <span className="hint">Port host</span>
-                <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} style={{ width: 110 }} />
+                <span className="hint">Port host / internal (Wings bind)</span>
+                <input type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} style={{ width: 130 }} />
+              </label>
+              <label>
+                <span className="hint">Port publik (NAT, kosong = sama)</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={publicPort}
+                  onChange={(e) => setPublicPort(e.target.value === "" ? "" : Number(e.target.value))}
+                  placeholder={String(port || "")}
+                  style={{ width: 140 }}
+                />
               </label>
             </div>
             <label>

@@ -16,6 +16,7 @@ type Row = {
   image: string;
   memory_mb: number;
   allocation: string;
+  public_port: number | null;
   state: string | null;
   install_status: string | null;
   owner_id: number | null;
@@ -56,6 +57,7 @@ export default function ServersPage() {
   const [name, setName] = useState("");
   const [memory, setMemory] = useState(1024);
   const [port, setPort] = useState("");
+  const [publicPort, setPublicPort] = useState("");
   const [ownerId, setOwnerId] = useState<number | "">("");
 
   const load = useCallback(async () => {
@@ -103,12 +105,13 @@ export default function ServersPage() {
     try {
       const r = await api<{ uuid: string; error?: string }>("/api/wings/servers", {
         method: "POST",
-        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), owner_id: ownerId === "" ? null : ownerId }),
+        body: JSON.stringify({ egg_id: eggId, name: name.trim(), memory_mb: memory, port: Number(port), public_port: publicPort ? Number(publicPort) : null, owner_id: ownerId === "" ? null : ownerId }),
       });
       if (r.error) show(r.error, "err");
       else show("server dibuat");
       setName("");
       setPort("");
+      setPublicPort("");
       void load();
     } catch (e) {
       show((e as Error).message, "err");
@@ -151,6 +154,7 @@ export default function ServersPage() {
                   </b>
                   <span>
                     {r.egg} · {r.memory_mb} MB · {r.allocation}
+                    {r.public_port ? ` · publik :${r.public_port}` : ""}
                     {r.install_status ? ` · ${r.install_status}` : ""}
                     {r.domain ? ` · ${r.domain}` : ""}
                     {isAdmin && r.owner_id ? ` · pemilik: #${r.owner_id}` : ""}
@@ -210,6 +214,15 @@ export default function ServersPage() {
                 <label>
                   <span className="hint">Port host (alokasi)</span>
                   <input value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))} placeholder="25570" style={{ width: 130 }} />
+                </label>
+                <label>
+                  <span className="hint">Port publik (NAT, opsional)</span>
+                  <input
+                    value={publicPort}
+                    onChange={(e) => setPublicPort(e.target.value.replace(/\D/g, ""))}
+                    placeholder="sama"
+                    style={{ width: 150 }}
+                  />
                 </label>
               </div>
               <label>

@@ -17,7 +17,7 @@ import {
   dbSetTopup,
   getDb,
 } from "./db";
-import { dbFindWingsServer, dbInsertWingsServer, dbListEggs, dbUpdateWingsServer } from "./wings-db";
+import { dbFindWingsServer, dbInsertWingsServer, dbListEggs, dbUpdateWingsServer, dbUsedPublicPorts } from "./wings-db";
 import { wingsCreateServer, wingsPower, wingsSyncServer } from "./wings-client";
 
 export { dbBalance, dbCreateOrder, dbCreateTopup, dbGetOrder, dbGetTopup, dbListOrders, dbListTopups, dbSetOrder, dbSetTopup };
@@ -169,8 +169,16 @@ export function createSub(uuid: string, userId: number, plan: Plan): Subscriptio
 /** Port alokasi bebas berikutnya dari 25600 ke atas. */
 export function nextFreePort(): number {
   ensureBillingSchema();
-  const rows = getDb().prepare("SELECT allocation_port FROM wings_servers").all() as Array<{ allocation_port: number }>;
+  const rows = getDb()
+    .prepare("SELECT allocation_port FROM wings_servers")
+    .all() as Array<{ allocation_port: number }>;
   const used = new Set(rows.map((r) => Number(r.allocation_port)));
+  // Port publik (NAT) juga dipesan di router; jangan sampai bentrok dengan bind Wings.
+  try {
+    for (const p of dbUsedPublicPorts()) used.add(p);
+  } catch {
+    /* tabel sisi Wings belum ada — abaikan */
+  }
   let p = 25600;
   while (used.has(p)) p++;
   return p;

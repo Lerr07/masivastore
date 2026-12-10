@@ -6,7 +6,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer, dbUpdateWingsServer } from "@/lib/wings-db";
+import { dbFindWingsServer, dbUpdateWingsServer, dbUsedPublicPorts } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
 import { wingsReinstallServer, wingsSyncServer } from "@/lib/wings-client";
 import { loaderOf, softwareOf } from "@/lib/mcKind";
@@ -76,6 +76,7 @@ export async function PATCH(req: NextRequest) {
     startup?: string;
     env?: Record<string, string>;
     allocation_port?: number;
+    public_port?: number | null;
     // Ganti versi MC: tulis env versi lalu jalankan reinstall egg.
     mc_version?: string;
     reinstall?: boolean;
@@ -113,6 +114,19 @@ export async function PATCH(req: NextRequest) {
     const p = Math.floor(body.allocation_port);
     if (p < 1 || p > 65535) return err("port harus 1–65535");
     patch.allocation_port = p;
+  }
+  if (body.public_port !== undefined) {
+    // null/0 = tidak ada NAT, pemain memakai allocation_port.
+    const raw = body.public_port;
+    if (raw === null || raw === 0) {
+      patch.public_port = null;
+    } else {
+      const p = Math.floor(Number(raw));
+      if (!Number.isFinite(p) || p < 1 || p > 65535) return err("port publik harus 1–65535");
+      const used = dbUsedPublicPorts(body.uuid);
+      if (used.includes(p)) return err(`port publik ${p} sudah dipakai server lain`);
+      patch.public_port = p;
+    }
   }
   if (typeof body.mc_version === "string" && body.mc_version.trim()) {
     const raw = body.mc_version.trim();
