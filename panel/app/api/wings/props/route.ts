@@ -7,9 +7,9 @@ import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer } from "@/lib/wings-db";
+import { dbFindWingsServer, dbGetNode, dbLocalNode } from "@/lib/wings-db";
 import { canAccess, canWrite } from "@/lib/access";
-import { safeJoin, volumeDir, withWritable } from "@/lib/volume";
+import { ensureVolumeRoot, safeJoin, volumeDir, volumeRootFor, withWritable } from "@/lib/volume";
 import { PROPS, coerce, mergeProps, parseProps } from "@/lib/properties";
 
 export const runtime = "nodejs";
@@ -17,9 +17,18 @@ export const dynamic = "force-dynamic";
 
 const err = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 
+/** Akar volume node tempat server ini berjalan (lokal atau mount sshfs). */
+async function rootOf(nodeId: number | null): Promise<string> {
+  const localId = dbLocalNode()?.id ?? 1;
+  const nid = nodeId ?? localId;
+  const root = volumeRootFor(nid, localId);
+  await ensureVolumeRoot(root, nid, nid === localId ? null : (dbGetNode(nid)?.ssh_port ?? null));
+  return root;
+}
+
 /** server.properties di akar volume. Bedrock memakai nama & isi yang sama. */
-function propsPath(uuid: string): string {
-  return safeJoin(volumeDir(uuid), "server.properties");
+function propsPath(uuid: string, root: string): string {
+  return safeJoin(volumeDir(uuid, root), "server.properties");
 }
 
 export async function GET(req: NextRequest) {
@@ -31,7 +40,8 @@ export async function GET(req: NextRequest) {
   if (!srv) return err("server tidak ada", 404);
   if (!canAccess(me, srv)) return err("bukan server Anda", 403);
 
-  const text = await fs.readFile(propsPath(uuid), "utf8").catch(() => null);
+  const root = await rootOf(srv.node_id).catch(() => null);
+  const text = root ? await fs.readFile(propsPath(uuid, root), "utf8").catch(() => null) : null;
   const values = text === null ? {} : parseProps(text).values;
   return NextResponse.json({ exists: text !== null, values, props: PROPS });
 }
@@ -58,16 +68,21 @@ export async function POST(req: NextRequest) {
   }
   if (!Object.keys(next).length) return err("tidak ada yang diubah");
 
-  const p = propsPath(body.uuid);
+  const root = await rootOf(srv.node_id);
+  const p = propsPath(body.uuid, root);
   const text = await fs.readFile(p, "utf8").catch(() => "");
   const merged = mergeProps(parseProps(text), next);
   // Nilai masuk ke file yang dibaca server, bukan shell — tapi newline tetap
   // ditolak supaya satu field tidak bisa menyisipkan kunci lain.
   if (Object.values(next).some((v) => v.includes("\n"))) return err("nilai tidak boleh berisi baris baru");
-  await withWritable(body.uuid, async () => {
-    await fs.mkdir(path.dirname(p), { recursive: true });
-    await fs.writeFile(p, merged, "utf8");
-  });
+  await withWritable(
+    body.uuid,
+    async () => {
+      await fs.mkdir(path.dirname(p), { recursive: true });
+      await fs.writeFile(p, merged, "utf8");
+    },
+    root,
+  );
   audit("wings.props.write", body.uuid, "ok", next);
   return NextResponse.json({ ok: true });
 }

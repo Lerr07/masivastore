@@ -87,6 +87,7 @@ export async function GET(req: NextRequest) {
       behind_proxy: node.behind_proxy === 1,
       memory_mb: node.memory_mb,
       disk_mb: node.disk_mb,
+      ssh_port: node.ssh_port ?? null,
     },
     // Kapasitas vs terpakai: node menyimpan RAM/disk mesin, server menyimpan
     // jatahnya. Sum jatah = terpakai, sisanya masih bisa dijual.

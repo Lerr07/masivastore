@@ -28,6 +28,7 @@ import {
   type NodeRow,
 } from "@/lib/wings-db";
 import { wingsSystemInfo } from "@/lib/wings-client";
+import { mountNodeVolume, syncNodeProxy } from "@/lib/node-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -248,6 +249,7 @@ export async function PATCH(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
+    ssh_port?: number | null;
     rotate_token?: boolean;
   };
   const id = Number(body.id);
@@ -281,6 +283,11 @@ export async function PATCH(req: NextRequest) {
   }
   if (body.memory_mb !== undefined) patch.memory_mb = Math.max(0, Math.floor(Number(body.memory_mb) || 0));
   if (body.disk_mb !== undefined) patch.disk_mb = Math.max(0, Math.floor(Number(body.disk_mb) || 0));
+  if (body.ssh_port !== undefined) {
+    // Port SSH mesin node; 0/kosong = cabut (volume node tak bisa dibaca panel).
+    const p = Math.floor(Number(body.ssh_port));
+    patch.ssh_port = Number.isFinite(p) && p >= 1 && p <= 65535 ? p : null;
+  }
   if (body.rotate_token) {
     patch.token_id = randomBytes(24).toString("base64").slice(0, 32);
     patch.token = randomBytes(48).toString("base64").slice(0, 64);
@@ -288,8 +295,10 @@ export async function PATCH(req: NextRequest) {
   if (Object.keys(patch).length === 0) return err("tidak ada yang diubah");
 
   dbUpdateNode(id, patch);
+  const sync = await syncNodeProxy();
+  const mounted = await mountNodeVolume(id, dbGetNode(id)?.ssh_port ?? null);
   audit("wings.node.update", "node", "ok", { id, ...patch, token: undefined });
-  return NextResponse.json({ ok: true, node: nodeJson(dbGetNode(id)!) });
+  return NextResponse.json({ ok: true, node: nodeJson(dbGetNode(id)!), sync, mount: mounted });
 }
 
 export async function DELETE(req: NextRequest) {
@@ -310,8 +319,10 @@ export async function DELETE(req: NextRequest) {
   if (dbListNodes().length === 1) return err("node terakhir tidak bisa dihapus");
   const r = dbDeleteNode(id);
   if (!r.ok) return err(r.reason ?? "gagal menghapus", 409);
+  // Snippet nginx ikut dibersihkan supaya /wings-node<id>/ tidak menggantung.
+  const sync = await syncNodeProxy();
   audit("wings.node.delete", "node", "ok", { id, fqdn: n.fqdn });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, sync });
 }
 
 function clampPort(v: unknown, dflt: number): number {

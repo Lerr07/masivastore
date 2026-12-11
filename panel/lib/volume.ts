@@ -1,10 +1,12 @@
-// Akses volume server Wings langsung dari filesystem panel.
+// Akses volume server Wings.
 //
-// Panel dan Wings tinggal di host yang sama, jadi file manager dan backup
-// tidak perlu lewat Wings. Panel jalan sebagai user `mcpanel` yang sudah
-// masuk grup `pterodactyl` (volume digrup-writable + setgid), jadi operasi
-// baca/tulis biasa bisa. Backup/restore butuh root → skrip sudo terbatas
-// /usr/local/bin/pterodactyl-volume.
+// Node lokal (panel & Wings satu host): panel membaca /var/lib/pterodactyl/volumes
+// langsung. Panel jalan sebagai user `mcpanel` yang masuk grup `pterodactyl`.
+//
+// Node remote: volume mesin itu di-mount ke /mnt/wings-node<id> lewat sshfs
+// (tunnel SSH node → panel). Mount dibuat malas saat operasi pertama, karena
+// tunnel bisa belum siap ketika panel start. Semua fungsi di sini menerima
+// `root` = akar volume node itu, bukan hanya uuid.
 
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -14,25 +16,62 @@ import { promisify } from "node:util";
 const execFileP = promisify(execFile);
 
 export const VOLUME_ROOT = "/var/lib/pterodactyl/volumes";
+export const MOUNT_PREFIX = "/mnt/wings-node";
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
-export function volumeDir(uuid: string): string {
+/** Akar volume untuk satu node. Lokal = path asli, remote = titik mount sshfs. */
+export function volumeRootFor(nodeId: number | null | undefined, localNodeId: number): string {
+  if (!nodeId || nodeId === localNodeId) return VOLUME_ROOT;
+  return `${MOUNT_PREFIX}${nodeId}`;
+}
+
+export function isRemoteRoot(root: string): boolean {
+  return root !== VOLUME_ROOT;
+}
+
+export function volumeDir(uuid: string, root: string = VOLUME_ROOT): string {
   if (!UUID_RE.test(uuid)) throw new Error("uuid tidak sah");
-  return path.join(VOLUME_ROOT, uuid);
+  return path.join(root, uuid);
 }
 
 /**
- * Pastikan panel (mcpanel, grup pterodactyl) bisa menulis ke volume.
+ * Pastikan akar volume node remote benar-benar ter-mount.
+ *
+ * Mount dibuat skrip root `wings-volume-mount <id> mount <ssh_port>` yang
+ * dipanggil panel lewat sudo NOPASSWD. Pesan gagal harus menyebut sebab yang
+ * bisa ditindak (port SSH belum diisi / tunnel mati), bukan ENOENT samar.
+ */
+export async function ensureVolumeRoot(root: string, nodeId: number, sshPort: number | null): Promise<void> {
+  if (!isRemoteRoot(root)) return;
+  const mounted = await fs.stat(root).then((s) => s.isDirectory()).catch(() => false);
+  if (mounted) return;
+  if (!sshPort) {
+    throw new Error(
+      `volume node ${nodeId} belum ter-mount dan port SSH node belum diisi — isi "Port SSH (sshfs)" di tab Resource node itu`,
+    );
+  }
+  await execFileP("sudo", ["-n", "/usr/local/bin/wings-volume-mount", String(nodeId), "mount", String(sshPort)], {
+    timeout: 120_000,
+  }).catch((e: NodeJS.ErrnoException & { stderr?: string }) => {
+    throw new Error(`gagal mount volume node ${nodeId}: ${String(e.stderr ?? e.message).trim().slice(0, 300)}`);
+  });
+  const ok = await fs.stat(root).then((s) => s.isDirectory()).catch(() => false);
+  if (!ok) throw new Error(`volume node ${nodeId} tetap tidak ter-mount setelah percobaan mount`);
+}
+
+/**
+ * Pastikan panel bisa menulis ke volume.
  *
  * Wings membuat volume baru dengan mode 2755 — grup hanya baca — jadi tulisan
- * pertama dari panel gagal (EACCES / zip exit 12). Periksa izinnya langsung
- * dengan fs.access; kalau tidak bisa ditulis, jalankan skrip sudo sekali.
- * Itu deterministik, berbeda dengan menebak dari pesan error zip.
+ * pertama dari panel gagal (EACCES / zip exit 12). Untuk node lokal skrip sudo
+ * memperbaiki izinnya sekali. Volume node remote sudah datang sebagai mount
+ * milik panel (uid/gid dipaksa saat mount), jadi tidak perlu fixperms.
  */
 const fixedPerms = new Set<string>();
-export async function ensureWritable(uuid: string): Promise<void> {
-  const vol = volumeDir(uuid);
+export async function ensureWritable(uuid: string, root: string = VOLUME_ROOT): Promise<void> {
+  if (isRemoteRoot(root)) return;
+  const vol = volumeDir(uuid, root);
   const ok = await fs
     .access(vol, fs.constants.W_OK | fs.constants.X_OK)
     .then(() => true)
@@ -43,8 +82,8 @@ export async function ensureWritable(uuid: string): Promise<void> {
 }
 
 /** Jalankan operasi tulis, pastikan izin lebih dulu. */
-export async function withWritable<T>(uuid: string, fn: () => Promise<T>): Promise<T> {
-  await ensureWritable(uuid);
+export async function withWritable<T>(uuid: string, fn: () => Promise<T>, root: string = VOLUME_ROOT): Promise<T> {
+  await ensureWritable(uuid, root);
   return fn();
 }
 
@@ -106,6 +145,11 @@ export async function readText(volume: string, rel: string): Promise<{ content: 
 
 // ---------- backup lewat skrip sudo ----------
 
+/** `--root` hanya ditambahkan untuk node remote; node lokal memakai default skrip. */
+function volumeArgs(root: string, args: string[]): string[] {
+  return isRemoteRoot(root) ? [...args, "--root", root] : args;
+}
+
 async function runVolume(args: string[]): Promise<string> {
   const { stdout } = await execFileP("sudo", ["-n", "/usr/local/bin/pterodactyl-volume", ...args], {
     timeout: 10 * 60_000,
@@ -113,7 +157,6 @@ async function runVolume(args: string[]): Promise<string> {
   return String(stdout).trim();
 }
 
-/** Varian biner: stdout apa adanya (backup tar.gz untuk diunduh). */
 async function runVolumeRead(args: string[]): Promise<Buffer> {
   const { stdout } = await execFileP(
     "sudo",
@@ -125,8 +168,8 @@ async function runVolumeRead(args: string[]): Promise<Buffer> {
 
 export type BackupItem = { name: string; file: string; bytes: number; created: string };
 
-export async function listBackups(uuid: string): Promise<BackupItem[]> {
-  const out = await runVolume(["list", uuid]);
+export async function listBackups(uuid: string, root: string = VOLUME_ROOT): Promise<BackupItem[]> {
+  const out = await runVolume(volumeArgs(root, ["list", uuid]));
   if (!out) return [];
   return out.split("\n").map((line) => {
     const [file, size, created] = line.split(" ");
@@ -134,27 +177,27 @@ export async function listBackups(uuid: string): Promise<BackupItem[]> {
   });
 }
 
-export async function createBackup(uuid: string, name?: string): Promise<string> {
-  const out = await runVolume(["backup", uuid, ...(name ? [name] : [])]);
+export async function createBackup(uuid: string, name?: string, root: string = VOLUME_ROOT): Promise<string> {
+  const out = await runVolume(volumeArgs(root, ["backup", uuid, ...(name ? [name] : [])]));
   return out.split("\n")[0];
 }
 
-export async function restoreBackup(uuid: string, file: string): Promise<void> {
-  await runVolume(["restore", uuid, file]);
+export async function restoreBackup(uuid: string, file: string, root: string = VOLUME_ROOT): Promise<void> {
+  await runVolume(volumeArgs(root, ["restore", uuid, file]));
 }
 
-export async function deleteBackup(uuid: string, file: string): Promise<void> {
-  await runVolume(["delete", uuid, file]);
+export async function deleteBackup(uuid: string, file: string, root: string = VOLUME_ROOT): Promise<void> {
+  await runVolume(volumeArgs(root, ["delete", uuid, file]));
 }
 
 /** Baca satu file backup jadi Buffer (untuk tombol Unduh). */
-export async function readBackup(uuid: string, file: string): Promise<Buffer> {
-  return runVolumeRead(["backup-file", uuid, file]);
+export async function readBackup(uuid: string, file: string, root: string = VOLUME_ROOT): Promise<Buffer> {
+  return runVolumeRead(volumeArgs(root, ["backup-file", uuid, file]));
 }
 
 /** Ukuran total seluruh backup satu server, byte (untuk kuota). */
-export async function backupUsage(uuid: string): Promise<number> {
-  const out = await runVolume(["usage", uuid]);
+export async function backupUsage(uuid: string, root: string = VOLUME_ROOT): Promise<number> {
+  const out = await runVolume(volumeArgs(root, ["usage", uuid]));
   return Number(out) || 0;
 }
 
@@ -166,19 +209,26 @@ export async function backupUsage(uuid: string): Promise<number> {
  * bisa puluhan GB dan zip punya streaming + deflate yang sudah benar. Batas
  * 2 GB per arsip menjaga satu klik tak menghabiskan disk node.
  */
-export async function zipEntries(uuid: string, rels: string[], out: string): Promise<{ file: string; bytes: number }> {
-  const vol = volumeDir(uuid);
+export async function zipEntries(
+  uuid: string,
+  rels: string[],
+  out: string,
+  root: string = VOLUME_ROOT,
+): Promise<{ file: string; bytes: number }> {
+  const vol = volumeDir(uuid, root);
   const outs = safeJoin(vol, out);
   if (!rels.length) throw new Error("tidak ada yang dipilih");
-  if (!/\.zip$/i.test(outs)) throw new Error("nama arsip harus berakhiran .zip");
+  if (!/\.zip$/i.test(out)) throw new Error("nama arsip harus berakhiran .zip");
   // Argumen diteruskan sebagai array (tanpa shell), tapi path yang diawali "-"
   // masih bisa dibaca zip sebagai opsi — tolak supaya tak bisa menyuntik flag.
   for (const r of [...rels, out]) {
     if (!r || r.startsWith("-")) throw new Error(`path tidak sah: ${r}`);
   }
   const args = ["-r", "-q", outs, ...rels];
-  await withWritable(uuid, () =>
-    execFileP("zip", args, { cwd: vol, timeout: 10 * 60_000, maxBuffer: 1 << 20 }),
+  await withWritable(
+    uuid,
+    () => execFileP("zip", args, { cwd: vol, timeout: 10 * 60_000, maxBuffer: 1 << 20 }),
+    root,
   );
   const st = await fs.stat(outs);
   if (st.size > 2 * 1024 * 1024 * 1024) {
@@ -193,20 +243,27 @@ export async function zipEntries(uuid: string, rels: string[], out: string): Pro
  * `unzip` menolak entri yang keluar folder tujuan (zip-slip) sejak 6.0, tapi
  * kita tetap memeriksa daftar entri lebih dulu — satu baris tambahan.
  */
-export async function unzipTo(uuid: string, rel: string, destRel: string): Promise<{ files: number }> {
-  const vol = volumeDir(uuid);
+export async function unzipTo(
+  uuid: string,
+  rel: string,
+  destRel: string,
+  root: string = VOLUME_ROOT,
+): Promise<{ files: number }> {
+  const vol = volumeDir(uuid, root);
   const src = safeJoin(vol, rel);
   const dest = safeJoin(vol, destRel);
   if (!/\.zip$/i.test(src)) throw new Error("hanya berkas .zip yang bisa diekstrak");
-  await withWritable(uuid, () => fs.mkdir(dest, { recursive: true }));
+  await withWritable(uuid, () => fs.mkdir(dest, { recursive: true }), root);
 
   const { stdout } = await execFileP("unzip", ["-Z1", src], { timeout: 60_000, maxBuffer: 16 << 20 });
   const entries = String(stdout).split("\n").filter(Boolean);
   for (const e of entries) {
     if (path.isAbsolute(e) || e.split("/").includes("..")) throw new Error(`arsip berisi path tidak sah: ${e}`);
   }
-  await withWritable(uuid, () =>
-    execFileP("unzip", ["-o", "-q", src, "-d", dest], { timeout: 10 * 60_000, maxBuffer: 1 << 20 }),
+  await withWritable(
+    uuid,
+    () => execFileP("unzip", ["-o", "-q", src, "-d", dest], { timeout: 10 * 60_000, maxBuffer: 1 << 20 }),
+    root,
   );
   return { files: entries.length };
 }

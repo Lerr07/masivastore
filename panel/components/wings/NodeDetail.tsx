@@ -41,6 +41,7 @@ type Sys = {
     behind_proxy: boolean;
     memory_mb: number;
     disk_mb: number;
+    ssh_port: number | null;
   };
   usage: { memory_mb: number; disk_mb: number; servers: number; suspended: number };
   is_local: boolean;
@@ -94,6 +95,7 @@ export function NodeDetail({ id }: { id: number }) {
   const [publicHost, setPublicHost] = useState("");
   const [capMem, setCapMem] = useState("");
   const [capDisk, setCapDisk] = useState("");
+  const [sshPort, setSshPort] = useState("");
   const [newPort, setNewPort] = useState("");
   const [newPublic, setNewPublic] = useState("");
   const [newNote, setNewNote] = useState("");
@@ -114,6 +116,7 @@ export function NodeDetail({ id }: { id: number }) {
       setPublicHost(j.public_host ?? "");
       setCapMem(j.node.memory_mb ? String(j.node.memory_mb) : "");
       setCapDisk(j.node.disk_mb ? String(j.node.disk_mb) : "");
+      setSshPort(j.node.ssh_port ? String(j.node.ssh_port) : "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -137,11 +140,16 @@ export function NodeDetail({ id }: { id: number }) {
       const r2 = await fetch("/api/wings/nodes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, memory_mb: Number(capMem) || 0, disk_mb: Number(capDisk) || 0 }),
+        body: JSON.stringify({
+          id,
+          memory_mb: Number(capMem) || 0,
+          disk_mb: Number(capDisk) || 0,
+          ssh_port: sshPort ? Number(sshPort) : null,
+        }),
       });
-      const j2 = (await r2.json().catch(() => ({}))) as { error?: string };
+      const j2 = (await r2.json().catch(() => ({}))) as { error?: string; sync?: string | null; mount?: string | null };
       if (!r2.ok) throw new Error(j2.error ?? `HTTP ${r2.status}`);
-      show("Setelan node disimpan");
+      show(j2.sync || j2.mount ? `Setelan node disimpan — ${j2.sync ?? ""} ${j2.mount ?? ""}`.trim() : "Setelan node disimpan");
       await load();
     } catch (e) {
       show((e as Error).message, "err");
@@ -517,6 +525,16 @@ export function NodeDetail({ id }: { id: number }) {
                       aria-label="Kapasitas disk node"
                     />
                   </label>
+                  <label>
+                    <span className="hint">Port SSH (sshfs volume)</span>
+                    <input
+                      value={sshPort}
+                      onChange={(e) => setSshPort(e.target.value.replace(/\D/g, ""))}
+                      placeholder="2024"
+                      style={{ width: 130 }}
+                      aria-label="Port SSH node"
+                    />
+                  </label>
                 </div>
                 <div>
                   <button type="submit" className="p" disabled={saving}>
@@ -525,6 +543,11 @@ export function NodeDetail({ id }: { id: number }) {
                 </div>
               </form>
               <p className="hint" style={{ margin: "10px 0 0" }}>
+                <b>Port SSH</b> = port sshd mesin node yang dijangkau panel (mis. 2024 lewat tunnel
+                SSH). Dipakai untuk me-mount volume node itu, jadi File manager &amp; Backup bekerja
+                lintas mesin. Kosongkan kalau volume node tak dijangkau.
+              </p>
+              <p className="hint" style={{ margin: "8px 0 0" }}>
                 Host publik dipakai untuk alamat tanpa subdomain (<span className="mono">host:port</span>) — isi IP VPS
                 kalau node di balik NAT. Hostname server = <span className="mono">&lt;subdomain&gt;.domain-ini</span>{" "}
                 (subdomain otomatis dari nama server).

@@ -114,6 +114,10 @@ export function ensureWingsSchema(): void {
   // node_id: mesin mana yang menjalankan server ini. NULL = node lokal (id 1),
   // supaya baris lama tetap jalan tanpa migrasi data.
   if (!cols.includes("node_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN node_id INTEGER");
+  // nodes.ssh_port: port SSH mesin node yang dipakai panel untuk sshfs volume
+  // remote (mis. 2024 = tunnel node → VPS). NULL/kosong = node tanpa volume remote.
+  const nodeCols = (db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!nodeCols.includes("ssh_port")) db.exec("ALTER TABLE nodes ADD COLUMN ssh_port INTEGER");
   seedLocalNode();
 }
 
@@ -134,6 +138,8 @@ export type NodeRow = {
   public_host: string;
   memory_mb: number;
   disk_mb: number;
+  /** Port SSH mesin node untuk sshfs volume remote; NULL = volume tak dijangkau. */
+  ssh_port: number | null;
 };
 
 /**
@@ -223,6 +229,7 @@ export type NodePatch = Partial<
     | "public_host"
     | "memory_mb"
     | "disk_mb"
+    | "ssh_port"
   >
 >;
 

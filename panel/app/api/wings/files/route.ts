@@ -1,33 +1,52 @@
-// GET /api/wings/files — file manager server (langsung di volume Wings).
+// GET /api/wings/files — file manager server Wings.
 //   ?uuid=...&op=list&path=
 //   ?uuid=...&op=read&path=
 //   ?uuid=...&op=download&path=
 // POST /api/wings/files — op: write|mkdir|rename|delete|upload|zip|unzip
-// Panel dan Wings satu host; panel (mcpanel) menulis lewat izin grup volume.
+//
+// Node lokal: panel membaca volume di filesystem sendiri. Node remote: volume
+// di-mount lewat sshfs (/mnt/wings-node<id>) saat operasi pertama.
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer } from "@/lib/wings-db";
+import { dbFindWingsServer, dbGetNode, dbLocalNode } from "@/lib/wings-db";
 import { canAccess, canWrite } from "@/lib/access";
-import { listDir, readText, relFrom, safeJoin, unzipTo, volumeDir, withWritable, zipEntries, MAX_FILE_BYTES } from "@/lib/volume";
+import {
+  ensureVolumeRoot,
+  listDir,
+  readText,
+  relFrom,
+  safeJoin,
+  unzipTo,
+  volumeDir,
+  volumeRootFor,
+  withWritable,
+  zipEntries,
+  MAX_FILE_BYTES,
+} from "@/lib/volume";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const err = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 
-function guard(uuid: string | null, me: Parameters<typeof canAccess>[0]) {
+async function guard(uuid: string | null, me: Parameters<typeof canAccess>[0]) {
   if (!uuid) return { error: err("uuid wajib") };
   const srv = dbFindWingsServer(uuid);
   if (!srv) return { error: err("server tidak ada", 404) };
   if (!canAccess(me, srv)) return { error: err("bukan server Anda", 403) };
+  const localId = dbLocalNode()?.id ?? 1;
+  const nodeId = srv.node_id ?? localId;
+  const root = volumeRootFor(nodeId, localId);
+  const sshPort = nodeId === localId ? null : (dbGetNode(nodeId)?.ssh_port ?? null);
   try {
-    return { uuid, volume: volumeDir(uuid), canWrite: canWrite(me, srv) };
+    await ensureVolumeRoot(root, nodeId, sshPort);
+    return { uuid, root, volume: volumeDir(uuid, root), canWrite: canWrite(me, srv), nodeId };
   } catch (e) {
-    return { error: err((e as Error).message) };
+    return { error: err((e as Error).message, 503) };
   }
 }
 
@@ -35,7 +54,7 @@ export async function GET(req: NextRequest) {
   const me = await requireUser();
   if (!me) return err("belum masuk", 401);
   const url = new URL(req.url);
-  const g = guard(url.searchParams.get("uuid"), me);
+  const g = await guard(url.searchParams.get("uuid"), me);
   if ("error" in g) return g.error;
   const op = url.searchParams.get("op") ?? "list";
   const rel = url.searchParams.get("path") ?? "";
@@ -60,13 +79,9 @@ export async function GET(req: NextRequest) {
     }
     return err("op tidak dikenal");
   } catch (e) {
-    return err((e as Error).message === "ENOENT" ? "tidak ditemukan" : (e as Error).message, 404);
+    const msg = (e as Error).message;
+    return err(msg === "ENOENT" ? "tidak ditemukan" : msg, 404);
   }
-}
-
-async function assertEditable(volume: string, rel: string) {
-  const st = await fs.stat(safeJoin(volume, rel)).catch(() => null);
-  return rel.split("/").some((seg) => seg === "world" || seg === "worlds") ? false : st === null || !st.isDirectory();
 }
 
 export async function POST(req: NextRequest) {
@@ -79,11 +94,11 @@ export async function POST(req: NextRequest) {
     to?: string;
     content?: string;
   };
-  const g = guard(body.uuid ?? null, me);
+  const g = await guard(body.uuid ?? null, me);
   if ("error" in g) return g.error;
-  // viewer (grant baca saja) tidak boleh menulis apa pun.
   if (!g.canWrite) return err("akses Anda hanya baca di server ini", 403);
   const rel = body.path ?? "";
+  const root = g.root;
   try {
     switch (body.op) {
       case "write": {
@@ -92,26 +107,34 @@ export async function POST(req: NextRequest) {
         const p = safeJoin(g.volume, rel);
         if (!rel) return err("path wajib");
         const text = body.content;
-        await withWritable(g.uuid, async () => {
-          await fs.mkdir(path.dirname(p), { recursive: true });
-          await fs.writeFile(p, text, "utf8");
-        });
+        await withWritable(
+          g.uuid,
+          async () => {
+            await fs.mkdir(path.dirname(p), { recursive: true });
+            await fs.writeFile(p, text, "utf8");
+          },
+          root,
+        );
         audit("wings.files.write", g.uuid, "ok", { path: rel });
         return NextResponse.json({ ok: true });
       }
       case "mkdir": {
         if (!rel) return err("nama wajib");
-        await withWritable(g.uuid, () => fs.mkdir(safeJoin(g.volume, rel), { recursive: true }));
+        await withWritable(g.uuid, () => fs.mkdir(safeJoin(g.volume, rel), { recursive: true }), root);
         return NextResponse.json({ ok: true });
       }
       case "rename": {
         if (!rel || !body.to) return err("path dan to wajib");
         const from = safeJoin(g.volume, rel);
         const to = safeJoin(g.volume, body.to);
-        await withWritable(g.uuid, async () => {
-          await fs.mkdir(path.dirname(to), { recursive: true });
-          await fs.rename(from, to);
-        });
+        await withWritable(
+          g.uuid,
+          async () => {
+            await fs.mkdir(path.dirname(to), { recursive: true });
+            await fs.rename(from, to);
+          },
+          root,
+        );
         return NextResponse.json({ ok: true });
       }
       case "delete": {
@@ -119,7 +142,7 @@ export async function POST(req: NextRequest) {
         const p = safeJoin(g.volume, rel);
         // Jangan biarkan direktori kosong-via-rm abal: tolak akar volume.
         if (relFrom(g.volume, p) === "") return err("akar volume tidak bisa dihapus");
-        await withWritable(g.uuid, () => fs.rm(p, { recursive: true, force: true }));
+        await withWritable(g.uuid, () => fs.rm(p, { recursive: true, force: true }), root);
         audit("wings.files.delete", g.uuid, "ok", { path: rel });
         return NextResponse.json({ ok: true });
       }
@@ -129,10 +152,14 @@ export async function POST(req: NextRequest) {
         const buf = Buffer.from(b64, "base64");
         if (buf.length > 50 * 1024 * 1024) return err("berkas > 50 MB");
         const p = safeJoin(g.volume, rel);
-        await withWritable(g.uuid, async () => {
-          await fs.mkdir(path.dirname(p), { recursive: true });
-          await fs.writeFile(p, buf);
-        });
+        await withWritable(
+          g.uuid,
+          async () => {
+            await fs.mkdir(path.dirname(p), { recursive: true });
+            await fs.writeFile(p, buf);
+          },
+          root,
+        );
         return NextResponse.json({ ok: true });
       }
       case "zip": {
@@ -140,7 +167,7 @@ export async function POST(req: NextRequest) {
         const b = body as { paths?: string[]; out?: string };
         if (!Array.isArray(b.paths) || !b.paths.length) return err("pilih dulu berkas/folder");
         if (!b.out) return err("nama arsip wajib");
-        const r = await zipEntries(g.uuid, b.paths, b.out);
+        const r = await zipEntries(g.uuid, b.paths, b.out, root);
         audit("wings.files.zip", g.uuid, "ok", r);
         return NextResponse.json({ ok: true, ...r });
       }
@@ -148,7 +175,7 @@ export async function POST(req: NextRequest) {
         const b = body as { dest?: string };
         if (!rel) return err("path wajib");
         const dest = b.dest ?? rel.replace(/\.zip$/i, "");
-        const r = await unzipTo(g.uuid, rel, dest);
+        const r = await unzipTo(g.uuid, rel, dest, root);
         audit("wings.files.unzip", g.uuid, "ok", { rel, dest, ...r });
         return NextResponse.json({ ok: true, dest, ...r });
       }

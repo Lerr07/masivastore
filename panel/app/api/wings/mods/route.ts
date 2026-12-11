@@ -11,10 +11,19 @@ import path from "node:path";
 import { NextResponse, type NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
-import { dbFindWingsServer } from "@/lib/wings-db";
+import { dbFindWingsServer, dbGetNode, dbLocalNode } from "@/lib/wings-db";
 import { canAccess } from "@/lib/access";
 import { checkUpdates, downloadTo, installed, modsTarget, pickVersion, popular, search, type ModKind } from "@/lib/modrinth";
-import { safeJoin, volumeDir, withWritable } from "@/lib/volume";
+import { ensureVolumeRoot, safeJoin, volumeDir, volumeRootFor, withWritable } from "@/lib/volume";
+
+/** Akar volume node tempat server ini berjalan (lokal atau mount sshfs). */
+async function rootOf(nodeId: number | null): Promise<string> {
+  const localId = dbLocalNode()?.id ?? 1;
+  const nid = nodeId ?? localId;
+  const root = volumeRootFor(nid, localId);
+  await ensureVolumeRoot(root, nid, nid === localId ? null : (dbGetNode(nid)?.ssh_port ?? null));
+  return root;
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,7 +63,7 @@ export async function GET(req: NextRequest) {
   // Diperiksa SEBELUM cabang daftar, karena permintaan ini tidak membawa `q`.
   if (url.searchParams.get("op") === "updates") {
     if (!target.ok) return NextResponse.json({ target, updates: [] });
-    const dir = path.join(volumeDir(uuid), target.dir);
+    const dir = path.join(volumeDir(uuid, await rootOf(srv.node_id)), target.dir);
     try {
       return NextResponse.json({ updates: await checkUpdates(dir, target.loader, target.mc) });
     } catch (e) {
@@ -64,7 +73,7 @@ export async function GET(req: NextRequest) {
 
   if (!q) {
     if (!target.ok) return NextResponse.json({ target, installed: [] });
-    const dir = path.join(volumeDir(uuid), target.dir);
+    const dir = path.join(volumeDir(uuid, await rootOf(srv.node_id)), target.dir);
     return NextResponse.json({ target, installed: await installed(dir) });
   }
 
@@ -97,7 +106,8 @@ export async function POST(req: NextRequest) {
 
   const target = modsTarget(srv);
   if (!target.ok) return err(target.reason, 409);
-  const dir = path.join(volumeDir(body.uuid), target.dir);
+  const root = await rootOf(srv.node_id);
+  const dir = path.join(volumeDir(body.uuid, root), target.dir);
 
   try {
     if (body.op === "install") {
@@ -105,7 +115,7 @@ export async function POST(req: NextRequest) {
       const loader = body.loader ?? target.loader;
       const mc = body.mc ?? target.mc;
       const version = await pickVersion(body.slug, loader, mc);
-      const out = await withWritable(body.uuid, () => downloadTo(version, dir));
+      const out = await withWritable(body.uuid, () => downloadTo(version, dir), root);
       audit("wings.mods.install", body.uuid, "ok", { slug: body.slug, file: out.file, version: version.version_number });
       return NextResponse.json({ ok: true, ...out, version: version.version_number });
     }
@@ -113,7 +123,7 @@ export async function POST(req: NextRequest) {
       if (!body.file) return err("file wajib");
       const p = safeJoin(dir, body.file);
       if (!/\.(jar|zip)$/i.test(p)) return err("hanya .jar/.zip yang bisa dihapus di sini");
-      await withWritable(body.uuid, () => fs.unlink(p));
+      await withWritable(body.uuid, () => fs.unlink(p), root);
       audit("wings.mods.delete", body.uuid, "ok", { file: body.file });
       return NextResponse.json({ ok: true });
     }
@@ -123,9 +133,9 @@ export async function POST(req: NextRequest) {
       if (!body.slug) return err("slug wajib");
       if (!body.file) return err("file wajib");
       const version = await pickVersion(body.slug, body.loader ?? target.loader, body.mc ?? target.mc);
-      const out = await withWritable(body.uuid, () => downloadTo(version, dir));
+      const out = await withWritable(body.uuid, () => downloadTo(version, dir), root);
       const old = safeJoin(dir, body.file);
-      if (out.file !== body.file && /\.jar$/i.test(old)) await withWritable(body.uuid, () => fs.rm(old, { force: true }));
+      if (out.file !== body.file && /\.jar$/i.test(old)) await withWritable(body.uuid, () => fs.rm(old, { force: true }), root);
       audit("wings.mods.update", body.uuid, "ok", { from: body.file, to: out.file, version: version.version_number });
       return NextResponse.json({ ok: true, ...out, version: version.version_number });
     }
