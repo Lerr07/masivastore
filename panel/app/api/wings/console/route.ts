@@ -32,10 +32,15 @@ export async function GET(req: Request) {
   // Browser harus bisa menjangkau Wings mesin itu. Node lokal tetap lewat
   // reverse proxy panel (WINGS_PUBLIC_URL); node lain pakai URL daemonnya
   // sendiri — NAT butuh port publik Wings diteruskan ke daemon_port.
+  // behind_proxy=1: Wings node ini tidak punya port publik sendiri (di balik
+  // NAT / tunnel SSH), jadi browser masuk lewat nginx panel di /wings-node<id>/.
   const local = (dbLocalNode()?.id ?? 1) === node.id;
+  const panelBase = process.env.PANEL_PUBLIC_URL ?? "https://panel.masivastore.my.id";
   const publicUrl = local
-    ? process.env.WINGS_PUBLIC_URL ?? "https://panel.masivastore.my.id/wings"
-    : `${node.scheme}://${node.public_host || node.fqdn}:${node.daemon_port}`;
+    ? process.env.WINGS_PUBLIC_URL ?? `${panelBase}/wings`
+    : node.behind_proxy === 1
+      ? `${panelBase}/wings-node${node.id}`
+      : `${node.scheme}://${node.public_host || node.fqdn}:${node.daemon_port}`;
   const wsBase = publicUrl.replace(/^http/, "ws");
   const token = signWingsJwt(node.token, {
     serverUuid: uuid,
