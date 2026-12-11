@@ -15,6 +15,7 @@ import { VersionPanel } from "./VersionPanel";
 import { SchedulesPanel } from "./SchedulesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { UsersPanel } from "./UsersPanel";
+import { PlayersPanel } from "./PlayersPanel";
 
 type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
 type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
@@ -34,6 +35,7 @@ type Srv = {
   node_id: number | null;
   node: string;
   hostname: string | null;
+  address: string;
   domain: string | null;
   owner_id: number | null;
   can_manage: boolean;
@@ -45,7 +47,7 @@ type Srv = {
   mc_version: string;
 };
 
-const TABS = ["Konsol", "Files", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
+const TABS = ["Konsol", "Pemain", "Files", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
 type Tab = (typeof TABS)[number];
 const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
 
@@ -165,16 +167,8 @@ export function ServerDetail({ uuid }: { uuid: string }) {
           </p>
           <h1>{srv.name}</h1>
           <p>
-            {srv.egg.name} ·{" "}
-            <span className="mono">
-              {srv.allocation_ip}:{srv.public_port ?? srv.allocation_port}
-            </span>
-            {srv.public_port && srv.public_port !== srv.allocation_port ? (
-              <> (NAT → {srv.allocation_port})</>
-            ) : null}
-            {srv.hostname ? ` · ${srv.hostname}` : ""}
+            <span className="mono">{srv.address}</span>
             {` · node ${srv.node ?? "—"}`}
-            {srv.status ? ` · ${srv.status}` : ""}
           </p>
         </div>
         <div className="act btns">
@@ -212,11 +206,12 @@ export function ServerDetail({ uuid }: { uuid: string }) {
         <WingsConsole
           uuid={uuid}
           name={srv.name}
-          address={`${srv.allocation_ip || "0.0.0.0"}:${srv.public_port ?? srv.allocation_port}`}
+          address={srv.address}
           memoryMb={srv.memory_mb}
           diskMb={srv.disk_mb}
         />
       ) : null}
+      {tab === "Pemain" ? <PlayersPanel uuid={uuid} /> : null}
       {tab === "Files" ? <FileManager uuid={uuid} /> : null}
       {tab === "Backup" ? (
         <div className="panel">

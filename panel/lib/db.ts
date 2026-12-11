@@ -517,8 +517,10 @@ export function dbRecentAudit(limit = 50): AuditEntry[] {
 
 /** Jejak untuk satu server — dipakai tab Activity di halaman detail. */
 export function dbServerAudit(serverId: string, limit = 100): AuditEntry[] {
+  // Buang jejak info Wings (wings.activity = event mentah dari daemon). Tab
+  // Activity hanya untuk perubahan yang dilakukan dari panel.
   return getDb()
-    .prepare("SELECT * FROM audit WHERE target = ? ORDER BY id DESC LIMIT ?")
+    .prepare("SELECT * FROM audit WHERE target = ? AND action NOT LIKE 'wings.activity%' ORDER BY id DESC LIMIT ?")
     .all(serverId, Math.min(Math.max(limit, 1), 500)) as AuditEntry[];
 }
 

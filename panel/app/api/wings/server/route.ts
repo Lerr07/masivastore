@@ -48,9 +48,13 @@ export async function GET(req: NextRequest) {
   const hay = `${srv.egg.name} ${srv.name} ${srv.image}`;
   const hit = loaderOf(hay);
   const vKey = versionKeyOf(srv.env ?? {});
+  // Alamat yang diketik pemain: subdomain server bila ada, kalau tidak host
+  // publik node (domain yang diisi di tab Node), dengan port publik/NAT.
+  const addr = serverAddress(srv);
   // can_manage = boleh ubah alokasi/startup/versi/hapus (admin saja).
   return NextResponse.json({
     ...srv,
+    address: `${addr.host}:${addr.port}`,
     kind: hit?.kind ?? null,
     kind_dir: hit?.dir ?? null,
     software: softwareOf(hay),

@@ -31,13 +31,15 @@ function duration(ms: number | undefined): string {
 /** Baris sidebar: label kiri, angka + meter opsional kanan. */
 function Row({ label, value, meter }: { label: string; value: React.ReactNode; meter?: number }) {
   const pct = meter === undefined ? undefined : Math.max(0, Math.min(100, meter));
+  // Warna mengikuti beban kerja: <50% hijau, 50–79% oranye, ≥80% merah.
+  const tone = pct === undefined ? "" : pct >= 80 ? " bad" : pct >= 50 ? " warn" : " ok";
   return (
     <div className="res-row">
       <dt>{label}</dt>
       <dd>
         <b>{value}</b>
         {pct === undefined ? null : (
-          <span className={`meter${pct >= 90 ? " bad" : pct >= 75 ? " warn" : ""}`}>
+          <span className={`meter${tone}`}>
             <i style={{ width: `${pct}%` }} />
           </span>
         )}
@@ -126,11 +128,6 @@ export function WingsConsole({
           <div className="ctrl-state">
             <span className={`dot ${dot}`} />
             <b>{ready ? state : "menyambung…"}</b>
-            {s ? (
-              <span className="mut">
-                · cpu {s.cpu_absolute.toFixed(1)}% · {bytes(s.memory_bytes)}
-              </span>
-            ) : null}
           </div>
         </div>
 
@@ -153,8 +150,7 @@ export function WingsConsole({
         </div>
 
         <form
-          className="fm-bar"
-          style={{ marginTop: 12 }}
+          className="cmd-bar"
           onSubmit={(e) => {
             e.preventDefault();
             const v = cmd.trim();

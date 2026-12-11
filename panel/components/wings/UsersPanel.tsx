@@ -20,7 +20,7 @@ export function UsersPanel({ uuid, canShare, currentName }: { uuid: string; canS
   const { show } = useToast();
   const [grants, setGrants] = useState<Grant[] | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [pick, setPick] = useState<number | "">("");
+  const [username, setUsername] = useState("");
   const [role, setRole] = useState<"operator" | "viewer">("operator");
   const [busy, setBusy] = useState(false);
   const [renameInput, setRenameInput] = useState(currentName ?? "");
@@ -43,12 +43,12 @@ export function UsersPanel({ uuid, canShare, currentName }: { uuid: string; canS
   }, [load]);
 
   const add = async () => {
-    if (pick === "") return;
+    if (!username.trim()) return;
     setBusy(true);
     try {
-      await api("/api/wings/users", { method: "POST", body: JSON.stringify({ uuid, user_id: pick, role }) });
+      await api("/api/wings/users", { method: "POST", body: JSON.stringify({ uuid, username: username.trim(), role }) });
       show("akses ditambahkan");
-      setPick("");
+      setUsername("");
       void load();
     } catch (e) {
       show((e as Error).message, "err");
@@ -110,19 +110,25 @@ export function UsersPanel({ uuid, canShare, currentName }: { uuid: string; canS
       ) : null}
       {canShare ? (
         <div className="fm-bar">
-          <select value={pick} onChange={(e) => setPick(e.target.value === "" ? "" : Number(e.target.value))}>
-            <option value="">pilih akun…</option>
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="username akun"
+            list="srv-user-candidates"
+            style={{ minWidth: 200 }}
+          />
+          <datalist id="srv-user-candidates">
             {available.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.username})
+              <option key={c.id} value={c.username}>
+                {c.name}
               </option>
             ))}
-          </select>
+          </datalist>
           <select value={role} onChange={(e) => setRole(e.target.value as "operator" | "viewer")}>
             <option value="operator">operator — bisa mengubah</option>
             <option value="viewer">viewer — hanya lihat</option>
           </select>
-          <button type="button" className="p" disabled={busy || pick === ""} onClick={() => void add()}>
+          <button type="button" className="p" disabled={busy || !username.trim()} onClick={() => void add()}>
             Tambah pengguna
           </button>
         </div>

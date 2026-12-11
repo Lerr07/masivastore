@@ -30,6 +30,8 @@ const LABEL: Record<string, string> = {
   "wings.schedule.delete": "jadwal dihapus",
   "wings.server.grant": "akses pengguna ditambah",
   "wings.server.revoke": "akses pengguna dicabut",
+  "wings.props.write": "pengaturan server diubah",
+  "wings.server.update": "pengaturan server diubah",
 };
 
 export function ActivityPanel({ uuid }: { uuid: string }) {
@@ -56,7 +58,7 @@ export function ActivityPanel({ uuid }: { uuid: string }) {
 
   return (
     <div className="list">
-      {rows.map((r) => (
+      {rows.filter((r) => LABEL[r.action]).map((r) => (
         <div key={r.id} className="row">
           <div className="nm">
             <b style={{ fontSize: 13 }}>{LABEL[r.action] ?? r.action}</b>

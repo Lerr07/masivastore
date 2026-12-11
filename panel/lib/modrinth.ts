@@ -148,7 +148,7 @@ export async function downloadTo(version: Version, dir: string): Promise<{ file:
   return { file: path.basename(file.filename), bytes: buf.length };
 }
 
-export type InstalledFile = { name: string; bytes: number; modified: string };
+export type InstalledFile = { name: string; bytes: number; modified: string; directory?: boolean };
 
 export type UpdateInfo = {
   file: string;
@@ -219,10 +219,18 @@ export async function installed(dir: string): Promise<InstalledFile[]> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
   const out: InstalledFile[] = [];
   for (const e of entries) {
-    if (!e.isFile()) continue;
-    if (!/\.(jar|zip)$/i.test(e.name)) continue;
+    // Folder = sisa data plugin/mod yang jar-nya sudah tidak ada (mis. terhapus
+    // reinstall). Ditampilkan supaya tak terlihat seperti "plugin hilang".
+    if (!e.isFile() && !e.isDirectory()) continue;
+    if (e.isFile() && !/\.(jar|zip)$/i.test(e.name)) continue;
     const st = await fs.stat(path.join(dir, e.name)).catch(() => null);
-    out.push({ name: e.name, bytes: st?.size ?? 0, modified: st?.mtime.toISOString() ?? "" });
+    out.push({
+      name: e.name,
+      bytes: st?.size ?? 0,
+      modified: st?.mtime.toISOString() ?? "",
+      ...(e.isDirectory() ? { directory: true } : {}),
+    });
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  const isDir = (f: InstalledFile) => f.directory === true;
+  return out.sort((a, b) => Number(isDir(a)) - Number(isDir(b)) || a.name.localeCompare(b.name));
 }

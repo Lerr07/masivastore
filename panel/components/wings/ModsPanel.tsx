@@ -20,7 +20,7 @@ type Hit = {
   author: string;
 };
 
-type InstalledFile = { name: string; bytes: number; modified: string };
+type InstalledFile = { name: string; bytes: number; modified: string; directory?: boolean };
 type UpdateInfo = { file: string; project: string | null; current: string; latest: string; update: boolean };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -350,10 +350,13 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
                   <div className="nm">
                     <b className="mono" style={{ fontSize: 12.5 }}>
                       {f.name}
+                      {f.directory ? "/" : ""}
                     </b>
                     <span>
-                      {(f.bytes / 1024 / 1024).toFixed(2)} MB
-                      {f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
+                      {f.directory
+                        ? "folder data — jar tidak ada di folder ini"
+                        : `${(f.bytes / 1024 / 1024).toFixed(2)} MB`}
+                      {!f.directory && f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
                       {u ? ` · ${u.current}${u.update ? ` → ${u.latest}` : " (terbaru)"}` : ""}
                     </span>
                   </div>
@@ -363,9 +366,11 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
                         {busy === f.name ? "memperbarui…" : "Perbarui"}
                       </button>
                     ) : null}
-                    <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
-                      Hapus
-                    </button>
+                    {f.directory ? null : (
+                      <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
+                        Hapus
+                      </button>
+                    )}
                   </div>
                 </div>
               );

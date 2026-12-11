@@ -57,8 +57,15 @@ export async function POST(req: NextRequest) {
   if (!isOwner(me) && s.owner_id !== me.uid) return err("hanya pemilik server bisa menambah pengguna", 403);
 
   const role = body.role === "viewer" ? "viewer" : "operator";
-  const uid = Number(body.user_id);
-  if (!Number.isInteger(uid)) return err("user_id wajib");
+  // Klien mengetik username (bukan memilih dari daftar akun): panel yang
+  // mencari akunnya, jadi daftar pengguna tidak bocor ke halaman klien.
+  const wanted = String((body as { username?: string }).username ?? "").trim().toLowerCase();
+  let uid = Number(body.user_id);
+  if (!Number.isInteger(uid) || uid <= 0) {
+    const hit = wanted ? dbListUsers().find((u) => u.username.toLowerCase() === wanted) : undefined;
+    if (!hit) return err("username tidak ditemukan", 404);
+    uid = hit.id;
+  }
   const u = dbUserById(uid);
   if (!u) return err("akun tidak ada", 404);
   if (u.id === s.owner_id) return err("akun itu sudah pemilik server");
