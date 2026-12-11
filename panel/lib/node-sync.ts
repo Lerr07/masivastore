@@ -36,9 +36,19 @@ export async function syncNodeProxy(): Promise<string | null> {
   }
 }
 
+/** Daftar node yang punya ssh_port, dibaca wings-mount-all saat boot. */
+async function writeMountList(): Promise<void> {
+  const rows = dbListNodes()
+    .filter((n) => n.ssh_port && n.ssh_port > 0)
+    .map((n) => ({ id: n.id, ssh_port: n.ssh_port }));
+  await fs.mkdir(dataDir(), { recursive: true });
+  await fs.writeFile(path.join(dataDir(), "wings-mounts.json"), JSON.stringify(rows), "utf8");
+}
+
 /** Mount volume node remote (idempotent — mount yang sudah ada dilewati). */
 export async function mountNodeVolume(nodeId: number, sshPort: number | null): Promise<string | null> {
   if (!sshPort) return null;
+  await writeMountList().catch(() => {});
   try {
     const { stdout } = await execFileP(
       "sudo",
