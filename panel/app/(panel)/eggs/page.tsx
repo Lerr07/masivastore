@@ -31,6 +31,7 @@ export default function EggsPage() {
   const [rows, setRows] = useState<EggRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [allowed, setAllowed] = useState<boolean | null>(null);
 
@@ -56,19 +57,35 @@ export default function EggsPage() {
     void load();
   }, [load]);
 
-  const importEgg = async () => {
+  const importEgg = async (payload: Record<string, unknown>) => {
     setBusy(true);
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      await api("/api/wings/eggs", { method: "POST", body: JSON.stringify(parsed) });
+      await api("/api/wings/eggs", { method: "POST", body: JSON.stringify(payload) });
       show("Egg diimpor");
       setText("");
+      setUrl("");
       await load();
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
       setBusy(false);
     }
+  };
+
+  const importFromUrl = () => void importEgg({ url });
+
+  const importFromFile = (file: File) => {
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const parsed = JSON.parse(String(fr.result)) as Record<string, unknown>;
+        void importEgg(parsed);
+      } catch (e) {
+        show(`file bukan JSON valid: ${(e as Error).message}`, "err");
+      }
+    };
+    fr.onerror = () => show("gagal baca file", "err");
+    fr.readAsText(file);
   };
 
   return (
@@ -111,6 +128,35 @@ export default function EggsPage() {
 
       <Panel title="Impor egg (PTDL_v2)">
         <div className="pad">
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+            <label style={{ flex: "1 1 320px" }}>
+              <span className="hint">Dari URL (raw JSON/PTDL_v2)</span>
+              <input
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://raw.githubusercontent.com/.../egg.json"
+                className="mono"
+                style={{ width: "100%" }}
+              />
+            </label>
+            <button type="button" className="p" disabled={busy || !url.trim()} onClick={importFromUrl}>
+              {busy ? "mengimpor…" : "Impor dari URL"}
+            </button>
+            <label className="p" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center" }}>
+              <span>Pilih file…</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.currentTarget.files?.[0];
+                  if (f) importFromFile(f);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+          </div>
+          <p className="hint" style={{ margin: "0 0 8px" }}>atau tempel JSON-nya langsung:</p>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -119,7 +165,18 @@ export default function EggsPage() {
             style={{ width: "100%", fontFamily: "var(--mono, monospace)", fontSize: 12.5 }}
           />
           <div className="node-form" style={{ marginTop: 10 }}>
-            <button type="button" className="p" disabled={busy || !text.trim()} onClick={() => void importEgg()}>
+            <button
+              type="button"
+              className="p"
+              disabled={busy || !text.trim()}
+              onClick={() => {
+                try {
+                  void importEgg(JSON.parse(text) as Record<string, unknown>);
+                } catch (e) {
+                  show(`JSON tidak valid: ${(e as Error).message}`, "err");
+                }
+              }}
+            >
               {busy ? "mengimpor…" : "Impor egg"}
             </button>
           </div>

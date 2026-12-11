@@ -78,6 +78,27 @@ export function ensureWingsSchema(): void {
     );
   `);
   // Migrasi ringan: kolom baru ditambahkan kalau DB lama belum punya.
+  // node_ports lama (host/port/in_use) tidak kompatibel — simpan sebagai *_old, buat skema baru.
+  const portCols = (db.prepare("PRAGMA table_info(node_ports)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (portCols.length && !portCols.includes("node_id")) {
+    db.exec(`
+      DROP TABLE IF EXISTS node_ports_old;
+      ALTER TABLE node_ports RENAME TO node_ports_old;
+      CREATE TABLE node_ports (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        node_id     INTEGER NOT NULL,
+        port        INTEGER NOT NULL,
+        public_port INTEGER,
+        note        TEXT,
+        server_uuid TEXT,
+        created_at  TEXT NOT NULL,
+        UNIQUE(node_id, port)
+      );
+      INSERT INTO node_ports (node_id,port,public_port,server_uuid,created_at)
+      SELECT 1,port,public_port,CASE WHEN in_use=1 THEN 'legacy' ELSE NULL END,datetime('now') FROM node_ports_old;
+      DROP TABLE node_ports_old;
+    `);
+  }
   const cols = (db.prepare("PRAGMA table_info(wings_servers)").all() as Array<{ name: string }>).map((c) => c.name);
   if (!cols.includes("skip_install")) db.exec("ALTER TABLE wings_servers ADD COLUMN skip_install INTEGER NOT NULL DEFAULT 0");
   // domain: label subdomain server (mis. "survival"). NULL/kosong = hanya host:port.

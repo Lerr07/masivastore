@@ -77,7 +77,25 @@ export async function GET(req: NextRequest) {
 
   const servers = dbListWingsServers().filter((s) => (s.node_id ?? dbLocalNode()?.id ?? 1) === node.id);
   return NextResponse.json({
-    node: { id: node.id, name: node.name, fqdn: node.fqdn, scheme: node.scheme, daemon_port: node.daemon_port },
+    node: {
+      id: node.id,
+      name: node.name,
+      fqdn: node.fqdn,
+      scheme: node.scheme,
+      daemon_port: node.daemon_port,
+      sftp_port: node.sftp_port,
+      behind_proxy: node.behind_proxy === 1,
+      memory_mb: node.memory_mb,
+      disk_mb: node.disk_mb,
+    },
+    // Kapasitas vs terpakai: node menyimpan RAM/disk mesin, server menyimpan
+    // jatahnya. Sum jatah = terpakai, sisanya masih bisa dijual.
+    usage: {
+      memory_mb: servers.reduce((n, s) => n + (s.memory_mb ?? 0), 0),
+      disk_mb: servers.reduce((n, s) => n + (s.disk_mb ?? 0), 0),
+      servers: servers.length,
+      suspended: servers.filter((s) => s.suspended).length,
+    },
     nodes: dbListNodes().map((n) => ({ id: n.id, name: n.name, fqdn: n.fqdn })),
     is_local: isLocal,
     configured: Boolean(cfg) && Boolean(node.token),
