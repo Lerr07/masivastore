@@ -198,7 +198,7 @@ export function FileManager({ uuid }: { uuid: string }) {
               <col />
               <col style={{ width: 96 }} />
               <col style={{ width: 150 }} />
-              <col style={{ width: 300 }} />
+              <col style={{ width: 340 }} />
             </colgroup>
             <thead>
               <tr>
@@ -224,7 +224,7 @@ export function FileManager({ uuid }: { uuid: string }) {
               ) : (
                 list.map((f) => (
                   <tr key={f.path}>
-                    <td>
+                    <td data-l="Nama">
                       {f.directory ? (
                         <button
                           type="button"
@@ -238,9 +238,13 @@ export function FileManager({ uuid }: { uuid: string }) {
                         <span style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{f.name}</span>
                       )}
                     </td>
-                    <td className="num">{f.directory ? "—" : human(f.size)}</td>
-                    <td className="mut">{stamp(f.modified)}</td>
-                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    <td className="num" data-l="Ukuran">
+                      {f.directory ? "—" : human(f.size)}
+                    </td>
+                    <td className="mut" data-l="Diubah">
+                      {stamp(f.modified)}
+                    </td>
+                    <td className="acts" data-l="" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       {!f.directory ? (
                         <button type="button" disabled={busy !== null} onClick={() => void openFile(f)} style={{ marginRight: 6 }}>
                           Buka
