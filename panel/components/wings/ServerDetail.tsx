@@ -217,22 +217,14 @@ export function ServerDetail({ uuid }: { uuid: string }) {
           diskMb={srv.disk_mb}
         />
       ) : null}
-      {tab === "Files" ? (
-        <div className="panel">
-          <FileManager uuid={uuid} />
-        </div>
-      ) : null}
+      {tab === "Files" ? <FileManager uuid={uuid} /> : null}
       {tab === "Backup" ? (
         <div className="panel">
           <BackupPanel uuid={uuid} canRestore={srv.can_manage} />
         </div>
       ) : null}
 
-      {tab === "Mods" ? (
-        <div className="panel">
-          <ModsPanel uuid={uuid} kind={srv.kind} />
-        </div>
-      ) : null}
+      {tab === "Mods" ? <ModsPanel uuid={uuid} kind={srv.kind} /> : null}
 
       {tab === "Setting" ? (
         <div className="panel">

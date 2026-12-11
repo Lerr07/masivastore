@@ -1,9 +1,12 @@
 "use client";
 
-// File manager server — langsung di volume Wings (panel satu host dengan node).
+// Tab Files: panel "Berkas server" dengan tabel Nama/Ukuran/Diubah/aksi,
+// toolbar Unggah + Naik di kepala panel, editor teks sebagai panel terpisah —
+// bentuk yang sama dengan panel referensi.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { Panel } from "@/components/ui/Panel";
 
 type FileInfo = {
   name: string;
@@ -33,6 +36,13 @@ function human(bytes: number): string {
   return `${v.toFixed(1)} ${u[i]}B`;
 }
 
+function stamp(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" });
+}
+
 export function FileManager({ uuid }: { uuid: string }) {
   const { show } = useToast();
   const [dir, setDir] = useState("");
@@ -40,19 +50,21 @@ export function FileManager({ uuid }: { uuid: string }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [content, setContent] = useState("");
-  const [q, setQ] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const load = useCallback(async (d: string) => {
-    setError(null);
-    try {
-      setItems(await api<FileInfo[]>(`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=list&path=${encodeURIComponent(d)}`));
-    } catch (e) {
-      setError((e as Error).message);
-      setItems([]);
-    }
-  }, [uuid]);
+  const load = useCallback(
+    async (d: string) => {
+      setError(null);
+      try {
+        setItems(await api<FileInfo[]>(`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=list&path=${encodeURIComponent(d)}`));
+      } catch (e) {
+        setError((e as Error).message);
+        setItems([]);
+      }
+    },
+    [uuid],
+  );
 
   useEffect(() => {
     void load(dir);
@@ -60,38 +72,38 @@ export function FileManager({ uuid }: { uuid: string }) {
 
   const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
 
-  const crumbs = dir ? dir.split("/") : [];
-
   const openFile = async (f: FileInfo) => {
+    setBusy("open");
     try {
-      const r = await api<{ content: string }>(`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=read&path=${encodeURIComponent(f.path)}`);
+      const r = await api<{ content: string }>(
+        `/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=read&path=${encodeURIComponent(f.path)}`,
+      );
       setEditing(f.path);
       setContent(r.content);
     } catch (e) {
       show((e as Error).message, "err");
+    } finally {
+      setBusy(null);
     }
   };
 
   const save = async () => {
     if (!editing) return;
-    setBusy(true);
+    setBusy("save");
     try {
-      await api(`/api/wings/files`, {
-        method: "POST",
-        body: JSON.stringify({ uuid, op: "write", path: editing, content }),
-      });
+      await api(`/api/wings/files`, { method: "POST", body: JSON.stringify({ uuid, op: "write", path: editing, content }) });
       show("tersimpan");
       setEditing(null);
       void load(dir);
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const act = async (op: string, payload: Record<string, unknown>, msg: string) => {
-    setBusy(true);
+  const act = async (op: string, payload: Record<string, unknown>, msg: string, tag = op) => {
+    setBusy(tag);
     try {
       await api(`/api/wings/files`, { method: "POST", body: JSON.stringify({ uuid, op, ...payload }) });
       show(msg);
@@ -99,208 +111,229 @@ export function FileManager({ uuid }: { uuid: string }) {
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
-  const onUpload = async (file: File) => {
-    setBusy(true);
-    try {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      let bin = "";
-      const CH = 0x8000;
-      for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
-      const target = dir ? `${dir}/${file.name}` : file.name;
-      await api("/api/wings/files", {
-        method: "POST",
-        body: JSON.stringify({ uuid, op: "upload", path: target, content: btoa(bin) }),
-      });
-      show(`${file.name} diunggah`);
-      void load(dir);
-    } catch (e) {
-      show((e as Error).message, "err");
-    } finally {
-      setBusy(false);
+  const onUpload = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy("upload");
+    let ok = 0;
+    for (const file of files) {
+      try {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let bin = "";
+        const CH = 0x8000;
+        for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
+        await api("/api/wings/files", {
+          method: "POST",
+          body: JSON.stringify({
+            uuid,
+            op: "upload",
+            path: dir ? `${dir}/${file.name}` : file.name,
+            content: btoa(bin),
+          }),
+        });
+        ok += 1;
+      } catch (e) {
+        show(`${file.name}: ${(e as Error).message}`, "err");
+      }
     }
+    setBusy(null);
+    if (ok) show(`${ok} berkas diunggah`);
+    void load(dir);
   };
+
+  const list = items ?? [];
 
   return (
-    <div>
-      <div className="fm-bar">
-        <div className="fm-crumb" style={{ padding: 0 }}>
-          <button type="button" onClick={() => setDir("")} className={dir === "" ? "cur" : ""}>
-            /
-          </button>
-          {crumbs.map((c, i) => {
-            const p = crumbs.slice(0, i + 1).join("/");
-            return (
-              <span key={p}>
-                <span className="sep">/</span>{" "}
-                <button type="button" onClick={() => setDir(p)} className={p === dir ? "cur" : ""}>
-                  {c}
-                </button>
-              </span>
-            );
-          })}
-        </div>
-        <span style={{ flex: 1 }} />
-        <input
-          className="search"
-          placeholder="cari di folder ini…"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            const name = prompt("Nama folder baru:");
-            if (name) void act("mkdir", { path: dir ? `${dir}/${name}` : name }, "folder dibuat");
-          }}
-        >
-           Folder
-        </button>
-        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()}>
-          Unggah
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void onUpload(f);
-            e.target.value = "";
-          }}
-        />
-      </div>
+    <>
+      <Panel
+        title={dir ? `Berkas · ${dir}` : "Berkas server"}
+        sub={items === null ? "memuat…" : `${list.length} entri`}
+        right={
+          <>
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
+              {busy === "upload" ? "Mengunggah…" : "Unggah"}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => {
+                const name = prompt("Nama folder baru:");
+                if (name) void act("mkdir", { path: dir ? `${dir}/${name}` : name }, "folder dibuat", "mkdir");
+              }}
+            >
+              Folder
+            </button>
+            <button type="button" className="ghost" disabled={!dir || busy !== null} onClick={() => setDir(parent)}>
+              ↑ Naik
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              hidden
+              aria-label="Pilih berkas untuk diunggah"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                void onUpload(picked);
+              }}
+            />
+          </>
+        }
+      >
+        {error ? (
+          <div className="pad">
+            <p className="mut" style={{ color: "var(--bad)", margin: 0 }}>
+              {error}
+            </p>
+          </div>
+        ) : null}
 
-      {error ? (
-        <p className="pad mut" style={{ color: "var(--bad)" }}>
-          {error}
-        </p>
-      ) : null}
-
-      {items === null ? (
-        <p className="pad mut">memuat…</p>
-      ) : (
-        <div className="list">
-          {dir !== "" ? (
-            <div className="row">
-              <button type="button" className="ghost" onClick={() => setDir(parent)}>
-                ↑ ..
-              </button>
-            </div>
-          ) : null}
-          {items
-            .filter((f) => !q.trim() || f.name.toLowerCase().includes(q.trim().toLowerCase()))
-            .map((f) => (
-            <div key={f.path} className="row">
-              <span className="fm-name">
-                <span className="fm-ico">{f.directory ? "▸" : "·"}</span>
-                {f.directory ? (
-                  <button type="button" onClick={() => setDir(f.path)}>
-                    {f.name}
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => void openFile(f)}>
-                    {f.name}
-                  </button>
-                )}
-              </span>
-              <span className="mut mono" style={{ marginLeft: "auto", fontSize: 12 }}>
-                {f.directory ? "" : human(f.size)}
-              </span>
-              <div className="btns">
-                {!f.directory ? (
-                  <>
-                    <button type="button" onClick={() => void openFile(f)}>
-                      Edit
-                    </button>
-                    <a
-                      href={`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=download&path=${encodeURIComponent(f.path)}`}
-                      className="btn"
-                      style={{ textDecoration: "none" }}
-                    >
-                      Unduh
-                    </a>
-                  </>
-                ) : null}
-                {f.directory ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      // Zip isi folder jadi <nama>.zip di folder induk.
-                      const out = dir ? `${dir}/${f.name}.zip` : `${f.name}.zip`;
-                      void act("zip", { paths: [f.path], out }, "di-zip");
-                    }}
-                  >
-                    Zip
-                  </button>
-                ) : null}
-                {!f.directory && /\.zip$/i.test(f.name) ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void act("unzip", { path: f.path }, "diekstrak")}
-                  >
-                    Ekstrak
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const name = prompt("Nama baru:", f.name);
-                    if (name && name !== f.name) {
-                      const to = dir ? `${dir}/${name}` : name;
-                      void act("rename", { path: f.path, to }, "diganti namanya");
-                    }
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  className="d"
-                  disabled={busy}
-                  onClick={() => {
-                    if (confirm(`Hapus ${f.name}?`)) void act("delete", { path: f.path }, "dihapus");
-                  }}
-                >
-                  Hapus
-                </button>
-              </div>
-            </div>
-          ))}
-          {items.length === 0 ? <p className="pad mut">folder kosong</p> : null}
+        <div className="tw">
+          <table className="ct">
+            <colgroup>
+              <col />
+              <col style={{ width: 96 }} />
+              <col style={{ width: 150 }} />
+              <col style={{ width: 300 }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Nama</th>
+                <th className="num">Ukuran</th>
+                <th>Diubah</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {items === null ? (
+                <tr>
+                  <td colSpan={4} className="mut">
+                    memuat…
+                  </td>
+                </tr>
+              ) : list.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="mut">
+                    folder kosong — pakai Unggah untuk menambah berkas
+                  </td>
+                </tr>
+              ) : (
+                list.map((f) => (
+                  <tr key={f.path}>
+                    <td>
+                      {f.directory ? (
+                        <button
+                          type="button"
+                          className="ghost"
+                          style={{ padding: 0, fontWeight: 600 }}
+                          onClick={() => setDir(f.path)}
+                        >
+                          {f.name}/
+                        </button>
+                      ) : (
+                        <span style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{f.name}</span>
+                      )}
+                    </td>
+                    <td className="num">{f.directory ? "—" : human(f.size)}</td>
+                    <td className="mut">{stamp(f.modified)}</td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      {!f.directory ? (
+                        <button type="button" disabled={busy !== null} onClick={() => void openFile(f)} style={{ marginRight: 6 }}>
+                          Buka
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        style={{ marginRight: 6 }}
+                        onClick={() => {
+                          const out = dir ? `${dir}/${f.name}.zip` : `${f.name}.zip`;
+                          void act("zip", { paths: [f.path], out }, "di-zip", `zip:${f.path}`);
+                        }}
+                      >
+                        Zip
+                      </button>
+                      {!f.directory && /\.zip$/i.test(f.name) ? (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          style={{ marginRight: 6 }}
+                          onClick={() => void act("unzip", { path: f.path }, "diekstrak", `unzip:${f.path}`)}
+                        >
+                          Ekstrak
+                        </button>
+                      ) : null}
+                      {!f.directory ? (
+                        <a
+                          className="btn"
+                          style={{ marginRight: 6 }}
+                          href={`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=download&path=${encodeURIComponent(f.path)}`}
+                        >
+                          Unduh
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        style={{ marginRight: 6 }}
+                        onClick={() => {
+                          const name = prompt("Nama baru:", f.name);
+                          if (name && name !== f.name) {
+                            void act("rename", { path: f.path, to: dir ? `${dir}/${name}` : name }, "diganti namanya", "rename");
+                          }
+                        }}
+                      >
+                        Ganti
+                      </button>
+                      <button
+                        type="button"
+                        className="d"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          if (confirm(`Hapus ${f.name}?`)) void act("delete", { path: f.path }, "dihapus", "delete");
+                        }}
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
+      </Panel>
 
       {editing ? (
-        <div className="panel" style={{ marginTop: 12 }}>
-          <div className="ph2">
-            <h2 className="mono" style={{ fontSize: 13 }}>
-              {editing}
-            </h2>
-            <div className="right">
-              <button type="button" className="ghost" onClick={() => setEditing(null)}>
-                Batal
+        <Panel
+          title={editing}
+          sub="editor teks"
+          right={
+            <>
+              <button type="button" className="ghost" disabled={busy !== null} onClick={() => setEditing(null)}>
+                Tutup
               </button>
-              <button type="button" className="p" disabled={busy} onClick={() => void save()}>
-                Simpan
+              <button type="button" className="p" disabled={busy !== null} onClick={() => void save()}>
+                {busy === "save" ? "Menyimpan…" : "Simpan"}
               </button>
-            </div>
+            </>
+          }
+        >
+          <div className="pad">
+            <textarea
+              className="editor"
+              spellCheck={false}
+              aria-label="Isi berkas"
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+            />
           </div>
-          <textarea
-            className="mono"
-            style={{ width: "100%", minHeight: 320, boxSizing: "border-box" }}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            spellCheck={false}
-          />
-        </div>
+        </Panel>
       ) : null}
-    </div>
+    </>
   );
 }

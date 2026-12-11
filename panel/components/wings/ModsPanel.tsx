@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { Panel } from "@/components/ui/Panel";
 
 type Target =
   | { ok: true; kind: "plugin" | "mod"; dir: string; loader: string | null; mc: string | null }
@@ -252,146 +253,131 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
     );
   }
 
-  return (
-    <div>
-      <div className="fm-bar">
-        <input
-          className="search"
-          placeholder={target.kind === "plugin" ? "cari plugin… (min 2 huruf)" : "cari mod… (min 2 huruf)"}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        {busy === "search" ? (
-          <span className="mut" style={{ fontSize: 12 }}>
-            mencari…
-          </span>
-        ) : null}
-        <span className="mut mono" style={{ fontSize: 11.5, marginLeft: "auto" }}>
-          {target.loader ?? "loader?"}
-          {target.mc ? ` · MC ${target.mc}` : ""} → {target.dir}/
-        </span>
-      </div>
+  const modWord = target.kind === "plugin" ? "plugin" : "mod";
 
-      {error ? (
-        <p className="pad mut" style={{ color: "var(--bad)" }}>
-          {error}
-        </p>
-      ) : null}
-
-      {hits !== null ? (
-        <div className="list">
-          {hits.length === 0 ? <p className="pad mut">tidak ada hasil</p> : null}
-          {hits.map((h) => (
-            <div key={h.slug} className="row">
-              <span className="fm-name">
-                <Logo hit={h} />
-                <span>
-                  <b>{h.title}</b>
-                  <br />
-                  <span className="mut" style={{ fontSize: 12 }}>
-                    {h.description.slice(0, 110)}
-                  </span>
-                </span>
-              </span>
-              <span className="mut mono" style={{ marginLeft: "auto", fontSize: 12 }}>
-                {human(h.downloads)}
-              </span>
-              <div className="btns">
-                <button type="button" className="p" disabled={busy === h.slug} onClick={() => void install(h.slug)}>
-                  {busy === h.slug ? "memasang…" : "Pasang"}
-                </button>
-              </div>
-            </div>
-          ))}
+  /** Kartu hasil Modrinth: ikon, judul, unduhan + deskripsi, tombol pasang. */
+  const Card = ({ h }: { h: Hit }) => (
+    <div className="mod-card">
+      <Logo hit={h} />
+      <div>
+        <div className="nm">{h.title}</div>
+        <div className="mut mod-desc">
+          {human(h.downloads)} unduhan · {h.description}
         </div>
-      ) : null}
+      </div>
+      <div>
+        <button type="button" className="p" disabled={busy === h.slug} onClick={() => void install(h.slug)}>
+          {busy === h.slug ? "…" : "Pasang"}
+        </button>
+      </div>
+    </div>
+  );
 
-      {hits === null && popular.length > 0 ? (
-        <>
-          <div className="ph2" style={{ padding: "12px 16px 0" }}>
-            <h2>Sering dipakai</h2>
-            <span className="s">
-              {popTotal > 0 ? `${popTotal.toLocaleString("id-ID")} proyek` : "populer di Modrinth"}
-            </span>
+  return (
+    <>
+      <Panel title="Cari di Modrinth" sub={`untuk server ini — hanya ${modWord} server side`}>
+        <div className="pad" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div className="search" style={{ flex: "1 1 240px" }}>
+            <input
+              placeholder={target.kind === "plugin" ? "mis. spark, essentialsx" : "mis. lithium, ferrite-core"}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label={`Cari ${modWord}`}
+            />
           </div>
-          <div className="list">
-            {popular.map((h) => (
-              <div key={`pop-${h.slug}`} className="row">
-                <span className="fm-name">
-                  <Logo hit={h} />
-                  <span>
-                    <b>{h.title}</b>
-                    <br />
-                    <span className="mut" style={{ fontSize: 12 }}>
-                      {h.description.slice(0, 110)}
-                    </span>
-                  </span>
-                </span>
-                <span className="mut mono" style={{ marginLeft: "auto", fontSize: 12 }}>
-                  {human(h.downloads)}
-                </span>
-                <div className="btns">
-                  <button type="button" className="p" disabled={busy === h.slug} onClick={() => void install(h.slug)}>
-                    {busy === h.slug ? "memasang…" : "Pasang"}
-                  </button>
-                </div>
-              </div>
+          {busy === "search" ? <span className="mut">mencari…</span> : null}
+          <span className="mut mono" style={{ marginLeft: "auto" }}>
+            {target.loader ?? "loader?"}
+            {target.mc ? ` · MC ${target.mc}` : ""} → {target.dir}/
+          </span>
+        </div>
+
+        {error ? (
+          <div className="pad" style={{ paddingTop: 0 }}>
+            <p className="mut" style={{ color: "var(--bad)", margin: 0 }}>
+              {error}
+            </p>
+          </div>
+        ) : null}
+
+        {hits !== null ? (
+          <div className="pad mod-grid">
+            {hits.length === 0 ? <p className="mut">tidak ada hasil</p> : null}
+            {hits.map((h) => (
+              <Card key={h.slug} h={h} />
             ))}
           </div>
-          <Pager
-            page={popPage}
-            totalPages={Math.ceil(popTotal / POP_PER_PAGE)}
-            busy={popBusy}
-            onGo={(p) => target.ok && void loadPopular(target, p)}
-          />
-        </>
+        ) : null}
+      </Panel>
+
+      {hits === null && popular.length > 0 ? (
+        <Panel
+          title="Sering dipakai"
+          sub={`populer di ${target.loader ?? "loader"}${target.mc ? ` ${target.mc}` : ""}`}
+        >
+          <div className="pad mod-grid">
+            {popular.map((h) => (
+              <Card key={`pop-${h.slug}`} h={h} />
+            ))}
+          </div>
+          <div className="pad" style={{ paddingTop: 0 }}>
+            <Pager page={popPage} totalPages={Math.ceil(popTotal / POP_PER_PAGE)} busy={popBusy} onGo={(p) => void loadPopular(target, p)} />
+          </div>
+        </Panel>
       ) : null}
 
-      <div className="ph2" style={{ padding: "12px 16px 0" }}>
-        <h2>Terpasang</h2>
-        <span className="s">{files.length} berkas</span>
-        <div className="right">
+      <Panel
+        title="Terpasang"
+        sub={files.length ? `${files.length} berkas` : undefined}
+        right={
           <button type="button" className="ghost" disabled={busy === "updates" || files.length === 0} onClick={() => void checkUpd()}>
-            {busy === "updates" ? "memeriksa…" : "Cek update"}
+            {busy === "updates" ? "Memeriksa…" : "Cek update"}
           </button>
-        </div>
-      </div>
-      {files.length === 0 ? (
-        <p className="pad mut">belum ada {target.kind === "plugin" ? "plugin" : "mod"} di {target.dir}/</p>
-      ) : (
-        <div className="list">
-          {files.map((f) => {
-            const u = updates?.find((x) => x.file === f.name);
-            return (
-              <div key={f.name} className="row">
-                <div className="nm">
-                  <b className="mono" style={{ fontSize: 12.5 }}>
-                    {f.name}
-                  </b>
-                  <span>
-                    {(f.bytes / 1024 / 1024).toFixed(2)} MB
-                    {f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
-                    {u ? ` · ${u.current}${u.update ? ` → ${u.latest}` : " (terbaru)"}` : ""}
-                  </span>
-                </div>
-                <div className="btns">
-                  {u?.update && u.project ? (
-                    <button type="button" className="p" disabled={busy === f.name} onClick={() => void updateOne(u)}>
-                      {busy === f.name ? "memperbarui…" : "Perbarui"}
+        }
+      >
+        {files.length === 0 ? (
+          <div className="pad">
+            <p className="mut" style={{ margin: 0 }}>
+              belum ada {modWord} di {target.dir}/
+            </p>
+          </div>
+        ) : (
+          <div className="list">
+            {files.map((f) => {
+              const u = updates?.find((x) => x.file === f.name);
+              return (
+                <div key={f.name} className="row">
+                  <div className="nm">
+                    <b className="mono" style={{ fontSize: 12.5 }}>
+                      {f.name}
+                    </b>
+                    <span>
+                      {(f.bytes / 1024 / 1024).toFixed(2)} MB
+                      {f.modified ? ` · ${new Date(f.modified).toLocaleDateString("id-ID")}` : ""}
+                      {u ? ` · ${u.current}${u.update ? ` → ${u.latest}` : " (terbaru)"}` : ""}
+                    </span>
+                  </div>
+                  <div className="btns">
+                    {u?.update && u.project ? (
+                      <button type="button" className="p" disabled={busy === f.name} onClick={() => void updateOne(u)}>
+                        {busy === f.name ? "memperbarui…" : "Perbarui"}
+                      </button>
+                    ) : null}
+                    <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
+                      Hapus
                     </button>
-                  ) : null}
-                  <button type="button" className="d" disabled={busy === f.name} onClick={() => void remove(f.name)}>
-                    Hapus
-                  </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+        )}
+        <div className="pad" style={{ paddingTop: 0 }}>
+          <p className="mut" style={{ margin: 0, fontSize: 12 }}>
+            Perubahan berlaku setelah server di-restart.
+          </p>
         </div>
-      )}
-      <p className="pad mut" style={{ fontSize: 12 }}>
-        Perubahan berlaku setelah server di-restart.
-      </p>
-    </div>
+      </Panel>
+    </>
   );
 }
