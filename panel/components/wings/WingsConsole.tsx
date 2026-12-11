@@ -110,6 +110,10 @@ export function WingsConsole({
     setTick((t) => t + 1);
   }, [stats]);
 
+  // Wings mengirim ulir ber-ANSI ([93m…). Tanpa dibuang, konsol penuh
+  // "[0m[33m[1m" yang menenggelamkan baris log sebenarnya.
+  const clean = (l: string) => l.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
+
   const s: WsStats | null = stats;
   const dot = ready ? (state === "running" ? "doton" : "dot") : "dotbad";
   const memPct = s && memoryMb > 0 ? (s.memory_bytes / (memoryMb * MIB)) * 100 : 0;
@@ -144,7 +148,7 @@ export function WingsConsole({
         >
           {lines.length === 0 ? <div className="mut">(belum ada keluaran — tekan Start)</div> : null}
           {lines.map((l, i) => (
-            <div key={i}>{l || "\u00a0"}</div>
+            <div key={i}>{clean(l) || "\u00a0"}</div>
           ))}
         </div>
 
