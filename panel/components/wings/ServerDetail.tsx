@@ -45,7 +45,7 @@ type Srv = {
   mc_version: string;
 };
 
-const TABS = ["Konsol", "Files", "Backup", "Mods", "Setting", "Versi", "Jadwal", "Activity", "Users", "Startup", "Bahaya"] as const;
+const TABS = ["Konsol", "Files", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
 type Tab = (typeof TABS)[number];
 const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
 
@@ -208,7 +208,15 @@ export function ServerDetail({ uuid }: { uuid: string }) {
         ))}
       </div>
 
-      {tab === "Konsol" ? <WingsConsole uuid={uuid} name={srv.name} /> : null}
+      {tab === "Konsol" ? (
+        <WingsConsole
+          uuid={uuid}
+          name={srv.name}
+          address={`${srv.allocation_ip || "0.0.0.0"}:${srv.public_port ?? srv.allocation_port}`}
+          memoryMb={srv.memory_mb}
+          diskMb={srv.disk_mb}
+        />
+      ) : null}
       {tab === "Files" ? (
         <div className="panel">
           <FileManager uuid={uuid} />
