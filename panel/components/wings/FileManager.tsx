@@ -167,6 +167,12 @@ export function FileManager({ uuid }: { uuid: string }) {
           "/api/wings/files",
           { uuid, op: "upload", path: dir ? `${dir}/${file.name}` : file.name, content: btoa(bin) },
           (pct) => {
+            // 100% unggah ≠ selesai: server masih menulis ke volume (node remote
+            // lewat sshfs bisa puluhan detik). Jangan berpura-pura selesai.
+            if (pct !== null && pct >= 100) {
+              tasks.set(id, { pct: null, detail: "menyimpan di server…" });
+              return;
+            }
             const part = pct === null ? file.size / 2 : (file.size * pct) / 100;
             const p = Math.min(100, ((base + part) / total) * 100);
             tasks.set(id, { pct: p, detail: `${file.name} · ${human(base + part)} / ${human(total)}` });
@@ -193,7 +199,14 @@ export function FileManager({ uuid }: { uuid: string }) {
       await downloadProgress(
         `/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=download&path=${encodeURIComponent(f.path)}`,
         f.name,
-        (pct) => tasks.set(id, { pct, detail: pct === null ? human(f.size) : `${human((f.size * pct) / 100)} / ${human(f.size)}` }),
+        (pct) =>
+          tasks.set(
+            id,
+            pct !== null && pct >= 100
+              ? { pct: null, detail: "menyimpan…" }
+              : { pct, detail: pct === null ? `mengunduh ${human(f.size)}…` : `${human((f.size * pct) / 100)} / ${human(f.size)}` },
+          ),
+        f.size,
       );
       tasks.finish(id);
     } catch (e) {

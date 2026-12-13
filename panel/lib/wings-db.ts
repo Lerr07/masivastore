@@ -728,6 +728,8 @@ export type WingsServerPatch = {
   owner_id?: number | null;
   suspended?: boolean;
   env?: Record<string, string>;
+  /** true = lewati install script egg pada start berikutnya (dipakai migrasi). */
+  skip_install?: boolean;
 };
 
 /** Perbarui kolom server yang boleh diubah dari panel (halaman detail). */
@@ -752,6 +754,7 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
   if (patch.domain !== undefined) put("domain", patch.domain);
   if (patch.owner_id !== undefined) put("owner_id", patch.owner_id);
   if (patch.suspended !== undefined) put("suspended", patch.suspended ? 1 : 0);
+  if (patch.skip_install !== undefined) put("skip_install", patch.skip_install ? 1 : 0);
   if (patch.env !== undefined) put("env_json", JSON.stringify(patch.env));
   if (sets.length === 0) return false;
   args.push(uuid);

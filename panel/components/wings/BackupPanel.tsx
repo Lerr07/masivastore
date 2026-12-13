@@ -105,7 +105,14 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
       await downloadProgress(
         `/api/wings/backups?uuid=${encodeURIComponent(uuid)}&op=download&file=${encodeURIComponent(b.file)}`,
         b.file,
-        (pct) => tasks.set(id, { pct, detail: pct === null ? human(b.bytes) : `${human((b.bytes * pct) / 100)} / ${human(b.bytes)}` }),
+        (pct) =>
+          tasks.set(
+            id,
+            pct !== null && pct >= 100
+              ? { pct: null, detail: "menyiapkan berkas…" }
+              : { pct, detail: pct === null ? `mengunduh ${human(b.bytes)}…` : `${human((b.bytes * pct) / 100)} / ${human(b.bytes)}` },
+          ),
+        b.bytes,
       );
       tasks.finish(id);
     } catch (e) {

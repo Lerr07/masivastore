@@ -22,8 +22,14 @@ export function postJSONProgress<T>(
       } catch {
         json = null;
       }
-      if (xhr.status >= 200 && xhr.status < 300) resolve((json ?? ({} as T)) as T);
-      else reject(new Error(json?.error ?? `HTTP ${xhr.status}`));
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve((json ?? ({} as T)) as T);
+        return;
+      }
+      // 413 datang dari nginx (HTML, bukan JSON panel) — sebut penyebabnya,
+      // "HTTP 413" saja tidak memberi tahu user apa yang harus dilakukan.
+      const label = xhr.status === 413 ? "berkas terlalu besar untuk satu unggahan (batas proxy)" : null;
+      reject(new Error(json?.error ?? label ?? `HTTP ${xhr.status}`));
     };
     xhr.onerror = () => reject(new Error("jaringan gagal"));
     xhr.onabort = () => reject(new Error("dibatalkan"));
@@ -31,17 +37,27 @@ export function postJSONProgress<T>(
   });
 }
 
-/** Unduh berkas lewat XHR lalu simpan sebagai blob — progres dari Content-Length. */
+/**
+ * Unduh berkas lewat XHR lalu simpan sebagai blob.
+ *
+ * `totalHint` = ukuran dari daftar berkas. Balasan yang lewat proxy sering
+ * chunked (lengthComputable=false), jadi Content-Length saja tidak cukup untuk
+ * menghitung persen — ukuran yang sudah diketahui panel lebih dapat dipercaya.
+ */
 export function downloadProgress(
   url: string,
   filename: string,
   onPct?: (pct: number | null) => void,
+  totalHint?: number,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("GET", url);
     xhr.responseType = "blob";
-    xhr.onprogress = (e) => onPct?.(e.lengthComputable ? (e.loaded / e.total) * 100 : null);
+    xhr.onprogress = (e) => {
+      const total = e.lengthComputable ? e.total : totalHint || 0;
+      onPct?.(total > 0 ? (e.loaded / total) * 100 : null);
+    };
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
         reject(new Error(`HTTP ${xhr.status}`));
