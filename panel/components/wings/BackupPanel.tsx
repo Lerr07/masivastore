@@ -5,6 +5,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { SkeletonLines } from "@/components/ui/States";
+import { useTasks } from "@/components/providers/TaskProvider";
+import { downloadProgress } from "@/lib/xhr";
 
 type BackupItem = { name: string; file: string; bytes: number; created: string };
 type Usage = { used: number; limit: number; count: number };
@@ -30,6 +33,7 @@ function human(bytes: number): string {
 
 export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRestore?: boolean }) {
   const { show } = useToast();
+  const tasks = useTasks();
   const [items, setItems] = useState<BackupItem[] | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,15 +61,18 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
 
   const create = async () => {
     setBusy(true);
+    const id = tasks.start("Buat backup", name.trim() || undefined);
     try {
       await api(`/api/wings/backups`, {
         method: "POST",
         body: JSON.stringify({ uuid, name: name.trim() || undefined }),
       });
+      tasks.finish(id);
       show("backup dibuat");
       setName("");
       void load();
     } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
       show((e as Error).message, "err");
     } finally {
       setBusy(false);
@@ -75,16 +82,34 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
   const restore = async (b: BackupItem) => {
     if (!confirm(`Restore ${b.name}? Isi server sekarang diganti seluruhnya.`)) return;
     setBusy(true);
+    const id = tasks.start("Restore backup", b.name);
     try {
       await api(`/api/wings/backups`, {
         method: "POST",
         body: JSON.stringify({ uuid, op: "restore", file: b.file }),
       });
+      tasks.finish(id);
       show("restore selesai");
     } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
       show((e as Error).message, "err");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Unduh arsip lewat XHR: progres nyata, bukan tag <a> yang diam sampai selesai.
+  const download = async (b: BackupItem) => {
+    const id = tasks.start(`Unduh ${b.name}`, human(b.bytes));
+    try {
+      await downloadProgress(
+        `/api/wings/backups?uuid=${encodeURIComponent(uuid)}&op=download&file=${encodeURIComponent(b.file)}`,
+        b.file,
+        (pct) => tasks.set(id, { pct, detail: pct === null ? human(b.bytes) : `${human((b.bytes * pct) / 100)} / ${human(b.bytes)}` }),
+      );
+      tasks.finish(id);
+    } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
     }
   };
 
@@ -130,7 +155,7 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
         </p>
       ) : null}
       {items === null ? (
-        <p className="pad mut">memuat…</p>
+        <SkeletonLines rows={4} />
       ) : items.length === 0 ? (
         <p className="pad mut">belum ada backup</p>
       ) : (
@@ -146,13 +171,9 @@ export function BackupPanel({ uuid, canRestore = true }: { uuid: string; canRest
                 </span>
               </div>
               <div className="btns">
-                <a
-                  href={`/api/wings/backups?uuid=${encodeURIComponent(uuid)}&op=download&file=${encodeURIComponent(b.file)}`}
-                  className="btn"
-                  style={{ textDecoration: "none" }}
-                >
+                <button type="button" disabled={busy} onClick={() => void download(b)}>
                   Unduh
-                </a>
+                </button>
                 {canRestore ? (
                   <button type="button" disabled={busy} onClick={() => void restore(b)}>
                     Restore

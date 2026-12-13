@@ -5,6 +5,8 @@
 // versi tidak pernah muncul. Sumber versi (Mojang/PaperMC/PurpurMC) adalah API
 // publik — tidak ada alasan bergantung pada agent.
 
+import { versionSource } from "./mcKind";
+
 export type PerfItem = { slug: string; file?: string; reason?: string; available?: boolean };
 
 const CACHE = new Map<string, { at: number; versions: string[] }>();
@@ -26,7 +28,8 @@ async function jsonGet<T>(url: string, ms = 15_000): Promise<T> {
 
 /** Versi rilis, terbaru lebih dulu. Kosong untuk software yang tidak memakai jar Java. */
 export async function listVersions(software: string): Promise<string[]> {
-  const sw = (software || "vanilla").toLowerCase();
+  // Bedrock/Paper/Purpur punya API sendiri; loader lain mengekor rilis Mojang.
+  const sw = versionSource(software || "vanilla");
   const hit = CACHE.get(sw);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.versions;
 
@@ -68,6 +71,7 @@ export async function listVersions(software: string): Promise<string[]> {
 export async function perfSet(software: string, mc: string): Promise<PerfItem[]> {
   const sw = (software || "fabric").toLowerCase();
   if (!mc || sw === "vanilla" || sw === "bedrock") return [];
+  // Sumber daftar performa: mod untuk loader mod, plugin untuk loader plugin.
   const slugs = sw === "fabric" ? PERF_MODS : PERF_PLUGINS;
   const loaders = sw === "fabric" ? ["fabric"] : ["paper", "spigot", "bukkit", "purpur"];
 

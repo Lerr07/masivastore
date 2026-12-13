@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { SkeletonLines } from "@/components/ui/States";
 
 type PropSpec = {
   key: string;
@@ -71,7 +72,7 @@ export function PropertyPanel({ uuid, canWrite }: { uuid: string; canWrite: bool
   };
 
   if (error) return <p className="pad mut" style={{ color: "var(--bad)" }}>{error}</p>;
-  if (!props) return <p className="pad mut">memuat…</p>;
+  if (!props) return <SkeletonLines rows={5} />;
 
   return (
     <div className="pad">

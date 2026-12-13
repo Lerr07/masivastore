@@ -66,9 +66,11 @@ export default function BillingPanel() {
   }, [load]);
 
   // Dropdown versi: daftar diambil dari API (bukan isian bebas) supaya tidak ada
-  // pesanan dengan versi yang tidak ada. Fabric/Forge memakai daftar rilis Mojang.
+  // pesanan dengan versi yang tidak ada. Loader dikirim apa adanya (fabric,
+  // forge, …) — route versi tahu sumber daftarnya, jadi panel tidak perlu
+  // menyebut server Fabric sebagai "vanilla".
   useEffect(() => {
-    const software = loader === "paper" || loader === "purpur" || loader === "bedrock" ? loader : "vanilla";
+    const software = loader;
     let alive = true;
     setVersions([]);
     fetch(`/api/wings/versions?software=${software}`, { cache: "no-store" })

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Icon } from "@/components/shell/Icon";
 import { Panel } from "@/components/ui/Panel";
-import { EmptyState, ErrorBanner } from "@/components/ui/States";
+import { EmptyState, ErrorBanner, SkeletonLines } from "@/components/ui/States";
 
 type Row = {
   uuid: string;
@@ -151,7 +151,7 @@ export default function ServersPage() {
 
       <Panel title="Daftar server" sub={rows ? `${rows.length} server` : "memuat…"}>
         {rows === null ? (
-          <p className="pad mut">memuat…</p>
+          <SkeletonLines rows={5} />
         ) : rows.length === 0 ? (
           <EmptyState
             title="Belum ada server"

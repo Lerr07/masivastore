@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { SkeletonLines } from "@/components/ui/States";
 
 type Row = {
   id: number;
@@ -120,7 +121,7 @@ export function SchedulesPanel({ uuid }: { uuid: string }) {
       </div>
 
       {rows === null ? (
-        <p className="pad mut">memuat…</p>
+        <SkeletonLines rows={3} />
       ) : rows.length === 0 ? (
         <p className="pad mut">belum ada jadwal</p>
       ) : (

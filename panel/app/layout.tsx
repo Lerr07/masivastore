@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/providers/ToastProvider";
+import { TaskProvider } from "@/components/providers/TaskProvider";
 import "./globals.css";
 
 // Root layout sengaja tanpa shell: /login harus bisa tampil penuh tanpa sidebar.
@@ -32,7 +33,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="id">
       <body suppressHydrationWarning>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          <TaskProvider>{children}</TaskProvider>
+        </ToastProvider>
       </body>
     </html>
   );

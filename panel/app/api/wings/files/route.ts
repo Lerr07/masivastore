@@ -73,6 +73,9 @@ export async function GET(req: NextRequest) {
       return new NextResponse(new Uint8Array(buf), {
         headers: {
           "Content-Type": "application/octet-stream",
+          "Content-Length": String(buf.length),
+          // Tanpa ini browser hanya tahu ukuran setelah unduhan selesai, jadi
+          // dock proses tidak bisa menampilkan persen yang benar.
           "Content-Disposition": `attachment; filename="${path.basename(p)}"`,
         },
       });

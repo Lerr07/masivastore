@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Panel } from "@/components/ui/Panel";
+import { SkeletonRows } from "@/components/ui/States";
 
 type Row = { name: string; uuid: string; online: boolean; op: boolean; last_seen: string | null };
 
@@ -51,7 +52,7 @@ export function PlayersPanel({ uuid }: { uuid: string }) {
           {error}
         </p>
       ) : rows === null ? (
-        <p className="pad mut">memuat…</p>
+        <SkeletonRows rows={5} cols={4} />
       ) : rows.length === 0 ? (
         <p className="pad mut">belum ada pemain tercatat — masuk ke server dulu</p>
       ) : (

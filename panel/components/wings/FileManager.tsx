@@ -6,6 +6,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
+import { SkeletonRows } from "@/components/ui/States";
+import { useTasks } from "@/components/providers/TaskProvider";
+import { downloadProgress, postJSONProgress } from "@/lib/xhr";
 
 type FileInfo = {
   name: string;
@@ -63,6 +66,7 @@ function FileIcon({ f }: { f: FileInfo }) {
 
 export function FileManager({ uuid }: { uuid: string }) {
   const { show } = useToast();
+  const tasks = useTasks();
   const [dir, setDir] = useState("");
   const [items, setItems] = useState<FileInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,44 +128,77 @@ export function FileManager({ uuid }: { uuid: string }) {
 
   const act = async (op: string, payload: Record<string, unknown>, msg: string, tag = op) => {
     setBusy(tag);
+    // Zip/ekstrak/hapus bisa lama pada arsip besar: beri satu baris di dock
+    // supaya klik tidak terasa mati.
+    const label =
+      op === "zip" ? "Zip" : op === "unzip" ? "Ekstrak" : op === "delete" ? "Hapus" : op === "rename" ? "Ganti nama" : op === "mkdir" ? "Buat folder" : op;
+    const detail = typeof payload.path === "string" ? payload.path : typeof payload.out === "string" ? payload.out : undefined;
+    const id = tasks.start(label, detail);
     try {
       await api(`/api/wings/files`, { method: "POST", body: JSON.stringify({ uuid, op, ...payload }) });
+      tasks.finish(id);
       show(msg);
       void load(dir);
     } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
       show((e as Error).message, "err");
     } finally {
       setBusy(null);
     }
   };
 
+  // Unggah: satu tugas per berkas, persen dari XHR (isi body base64 = ukuran
+  // unggahan yang sebenarnya). `total` menjaga urutan progres di dock.
   const onUpload = async (files: File[]) => {
     if (!files.length) return;
     setBusy("upload");
+    const total = files.reduce((n, f) => n + f.size, 0) || 1;
+    let done = 0;
     let ok = 0;
+    const id = tasks.start(files.length > 1 ? `Unggah ${files.length} berkas` : `Unggah ${files[0].name}`, "0%");
     for (const file of files) {
+      const base = done;
       try {
         const buf = new Uint8Array(await file.arrayBuffer());
         let bin = "";
         const CH = 0x8000;
         for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
-        await api("/api/wings/files", {
-          method: "POST",
-          body: JSON.stringify({
-            uuid,
-            op: "upload",
-            path: dir ? `${dir}/${file.name}` : file.name,
-            content: btoa(bin),
-          }),
-        });
+        await postJSONProgress(
+          "/api/wings/files",
+          { uuid, op: "upload", path: dir ? `${dir}/${file.name}` : file.name, content: btoa(bin) },
+          (pct) => {
+            const part = pct === null ? file.size / 2 : (file.size * pct) / 100;
+            const p = Math.min(100, ((base + part) / total) * 100);
+            tasks.set(id, { pct: p, detail: `${file.name} · ${human(base + part)} / ${human(total)}` });
+          },
+        );
         ok += 1;
+        done += file.size;
+        tasks.set(id, { pct: Math.min(100, (done / total) * 100) });
       } catch (e) {
         show(`${file.name}: ${(e as Error).message}`, "err");
+        done += file.size;
       }
     }
+    tasks.finish(id, ok === files.length, ok === files.length ? undefined : `${ok}/${files.length} berkas terkirim`);
     setBusy(null);
     if (ok) show(`${ok} berkas diunggah`);
     void load(dir);
+  };
+
+  // Unduh: XHR→blob supaya progresnya nyata (tag <a download> tak melaporkan apa pun).
+  const download = async (f: FileInfo) => {
+    const id = tasks.start(`Unduh ${f.name}`, human(f.size));
+    try {
+      await downloadProgress(
+        `/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=download&path=${encodeURIComponent(f.path)}`,
+        f.name,
+        (pct) => tasks.set(id, { pct, detail: pct === null ? human(f.size) : `${human((f.size * pct) / 100)} / ${human(f.size)}` }),
+      );
+      tasks.finish(id);
+    } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
+    }
   };
 
   const list = useMemo(() => {
@@ -275,11 +312,7 @@ export function FileManager({ uuid }: { uuid: string }) {
             </thead>
             <tbody>
               {items === null ? (
-                <tr>
-                  <td colSpan={4} className="mut">
-                    memuat…
-                  </td>
-                </tr>
+                <SkeletonRows rows={7} cols={4} />
               ) : list.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="mut">
@@ -335,13 +368,13 @@ export function FileManager({ uuid }: { uuid: string }) {
                         </button>
                       ) : null}
                       {!f.directory ? (
-                        <a
-                          className="btn"
+                        <button
+                          type="button"
                           style={{ marginRight: 6 }}
-                          href={`/api/wings/files?uuid=${encodeURIComponent(uuid)}&op=download&path=${encodeURIComponent(f.path)}`}
+                          onClick={() => void download(f)}
                         >
                           Unduh
-                        </a>
+                        </button>
                       ) : null}
                       <button
                         type="button"

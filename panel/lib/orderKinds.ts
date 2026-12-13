@@ -4,7 +4,7 @@ export const ORDER_KINDS = [
   { loader: "paper", label: "Paper (Java, plugin)", software: "paper" },
   { loader: "purpur", label: "Purpur (Java, plugin)", software: "purpur" },
   { loader: "vanilla", label: "Vanilla (Java)", software: "vanilla" },
-  { loader: "fabric", label: "Fabric (Java, mod)", software: "vanilla" },
-  { loader: "forge", label: "Forge (Java, mod)", software: "vanilla" },
+  { loader: "fabric", label: "Fabric (Java, mod)", software: "fabric" },
+  { loader: "forge", label: "Forge (Java, mod)", software: "forge" },
   { loader: "bedrock", label: "Bedrock", software: "bedrock" },
 ] as const;

@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
+import { SkeletonCards, SkeletonLines } from "@/components/ui/States";
+import { useTasks } from "@/components/providers/TaskProvider";
 
 type Target =
   | { ok: true; kind: "plugin" | "mod"; dir: string; loader: string | null; mc: string | null }
@@ -96,6 +98,7 @@ function Pager({
 
 export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod" | null }) {
   const { show } = useToast();
+  const tasks = useTasks();
   const [target, setTarget] = useState<Target | null>(null);
   const [files, setFiles] = useState<InstalledFile[]>([]);
   const [q, setQ] = useState("");
@@ -179,14 +182,17 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
 
   const install = async (slug: string) => {
     setBusy(slug);
+    const id = tasks.start("Pasang", slug);
     try {
       const r = await api<{ file: string; version: string }>("/api/wings/mods", {
         method: "POST",
         body: JSON.stringify({ uuid, op: "install", slug }),
       });
+      tasks.finish(id, true, `${r.file} · ${r.version}`);
       show(`${r.file} terpasang (${r.version})`);
       void loadInstalled();
     } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
       show((e as Error).message, "err");
     } finally {
       setBusy(null);
@@ -225,22 +231,37 @@ export function ModsPanel({ uuid, kind }: { uuid: string; kind: "plugin" | "mod"
   const updateOne = async (u: UpdateInfo) => {
     if (!u.project) return;
     setBusy(u.file);
+    const id = tasks.start("Perbarui", u.file);
     try {
       const r = await api<{ file: string; version: string }>("/api/wings/mods", {
         method: "POST",
         body: JSON.stringify({ uuid, op: "update", slug: u.project, file: u.file }),
       });
+      tasks.finish(id, true, `${r.file} · ${r.version}`);
       show(`${r.file} → ${r.version}`);
       setUpdates(null);
       void loadInstalled();
     } catch (e) {
+      tasks.finish(id, false, (e as Error).message);
       show((e as Error).message, "err");
     } finally {
       setBusy(null);
     }
   };
 
-  if (!target) return <p className="pad mut">memuat…</p>;
+  // Muat pertama: kerangka kartu + daftar, bukan teks "memuat…".
+  if (!target) {
+    return (
+      <>
+        <Panel title="Cari di Modrinth">
+          <SkeletonCards n={6} />
+        </Panel>
+        <Panel title="Terpasang">
+          <SkeletonLines rows={3} />
+        </Panel>
+      </>
+    );
+  }
 
   if (!target.ok) {
     return (

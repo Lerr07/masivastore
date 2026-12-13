@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Panel } from "@/components/ui/Panel";
-import { ErrorBanner } from "@/components/ui/States";
+import { ErrorBanner, SkeletonLines } from "@/components/ui/States";
 import { useToast } from "@/components/providers/ToastProvider";
 
 type PoolPort = {
@@ -241,7 +241,7 @@ export function NodeDetail({ id }: { id: number }) {
   };
 
   if (error) return <ErrorBanner message={error} onRetry={() => void load()} />;
-  if (!sys) return <p className="pad mut">memuat…</p>;
+  if (!sys) return <SkeletonLines rows={5} />;
 
   const n = sys.node;
   const freePorts = sys.ports.filter((p) => !p.server_uuid).length;

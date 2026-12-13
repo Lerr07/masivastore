@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useToast } from "@/components/providers/ToastProvider";
 import { Panel } from "@/components/ui/Panel";
-import { EmptyState, ErrorBanner } from "@/components/ui/States";
+import { EmptyState, ErrorBanner, SkeletonLines } from "@/components/ui/States";
 
 // Bentuk dari GET /api/wings/eggs — sudah diratakan, bukan JSON mentah egg.
 type EggRow = {
@@ -105,7 +105,7 @@ export default function EggsPage() {
 
       <Panel title="Tersedia">
         {rows === null ? (
-          <p className="pad mut">memuat…</p>
+          <SkeletonLines rows={4} />
         ) : rows.length === 0 ? (
           <EmptyState title="Belum ada egg" message="Impor JSON egg Pterodactyl di bawah." />
         ) : (

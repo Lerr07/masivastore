@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Panel } from "@/components/ui/Panel";
-import { EmptyState, ErrorBanner } from "@/components/ui/States";
+import { EmptyState, ErrorBanner, SkeletonLines } from "@/components/ui/States";
 import { ModsPanel } from "@/components/wings/ModsPanel";
 
 type Row = { uuid: string; name: string; egg: string; state: string | null };
@@ -56,7 +56,7 @@ export default function ModsPage() {
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
       {rows === null ? (
-        <p className="pad mut">memuat…</p>
+        <SkeletonLines rows={4} />
       ) : (rows?.length ?? 0) === 0 ? (
         <Panel>
           <EmptyState title="Belum ada server" message="Buat server dulu di halaman Servers." />

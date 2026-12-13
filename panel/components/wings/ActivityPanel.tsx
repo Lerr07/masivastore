@@ -4,6 +4,7 @@
 // Bukan log konsol — itu ada di tab Konsol.
 
 import { useEffect, useState } from "react";
+import { SkeletonLines } from "@/components/ui/States";
 
 type Entry = { id: number; ts: string; action: string; target: string | null; result: string; detail: string | null };
 
@@ -53,7 +54,7 @@ export function ActivityPanel({ uuid }: { uuid: string }) {
   }, [uuid]);
 
   if (error) return <p className="pad mut" style={{ color: "var(--bad)" }}>{error}</p>;
-  if (rows === null) return <p className="pad mut">memuat…</p>;
+  if (rows === null) return <SkeletonLines rows={6} />;
   if (rows.length === 0) return <p className="pad mut">belum ada aktivitas</p>;
 
   return (

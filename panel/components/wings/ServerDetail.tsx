@@ -16,6 +16,7 @@ import { SchedulesPanel } from "./SchedulesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { UsersPanel } from "./UsersPanel";
 import { PlayersPanel } from "./PlayersPanel";
+import { SkeletonLines } from "@/components/ui/States";
 
 type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
 type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
@@ -149,7 +150,28 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       </p>
     );
   }
-  if (!srv) return <p className="pad mut">memuat…</p>;
+  // Muat pertama: kerangka halaman, bukan satu baris "memuat…" di kiri atas.
+  if (!srv) {
+    return (
+      <>
+        <div className="ph">
+          <div>
+            <div className="skel" style={{ width: 120, height: 10, marginBottom: 10 }} />
+            <div className="skel" style={{ width: 210, height: 20, marginBottom: 8 }} />
+            <div className="skel" style={{ width: 260, height: 11 }} />
+          </div>
+        </div>
+        <div className="tabs" style={{ marginBottom: 12 }}>
+          {TABS.slice(0, 6).map((t) => (
+            <div key={t} className="skel" style={{ width: 62, height: 28, borderRadius: 8 }} />
+          ))}
+        </div>
+        <div className="panel">
+          <SkeletonLines rows={5} />
+        </div>
+      </>
+    );
+  }
 
   const images = Object.values(srv.egg.docker_images ?? {});
   const vars = srv.egg.variables ?? [];
@@ -229,7 +251,14 @@ export function ServerDetail({ uuid }: { uuid: string }) {
 
       {tab === "Versi" ? (
         <div className="panel">
-          <VersionPanel uuid={uuid} software={srv.software} current={srv.mc_version} />
+          <VersionPanel
+            uuid={uuid}
+            software={srv.software}
+            current={srv.mc_version}
+            image={srv.image}
+            images={images}
+            canManage={srv.can_manage}
+          />
         </div>
       ) : null}
 
@@ -260,14 +289,21 @@ export function ServerDetail({ uuid }: { uuid: string }) {
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <label>
+              {/* Datalist, bukan <select>: image di luar daftar egg (mis. yolks
+                  java_21 khusus) harus bisa diketik, bukan hanya dipilih. */}
               <span className="hint">Docker image</span>
-              <select value={image} onChange={(e) => setImage(e.target.value)} style={{ width: "100%", maxWidth: 320 }}>
+              <input
+                list="startup-images"
+                value={image}
+                onChange={(e) => setImage(e.target.value.trim())}
+                className="mono"
+                style={{ width: "100%", maxWidth: 320 }}
+              />
+              <datalist id="startup-images">
                 {[...new Set([image, ...images])].filter(Boolean).map((img) => (
-                  <option key={img} value={img}>
-                    {img}
-                  </option>
+                  <option key={img} value={img} />
                 ))}
-              </select>
+              </datalist>
             </label>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <label>

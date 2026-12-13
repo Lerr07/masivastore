@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/providers/ToastProvider";
+import { SkeletonLines } from "@/components/ui/States";
 
 type Grant = { user_id: number; username: string; name: string; role: "operator" | "viewer" };
 type Candidate = { id: number; username: string; name: string; role: string };
@@ -135,7 +136,7 @@ export function UsersPanel({ uuid, canShare, currentName }: { uuid: string; canS
       ) : null}
 
       {grants === null ? (
-        <p className="pad mut">memuat…</p>
+        <SkeletonLines rows={3} />
       ) : grants.length === 0 ? (
         <p className="pad mut">belum ada pengguna tambahan — hanya pemilik server</p>
       ) : (

@@ -26,13 +26,34 @@ export function loaderOf(hay: string): Loader | null {
   return null;
 }
 
-/** Nama software untuk daftar versi (lib/mcVersions.listVersions). */
+/**
+ * Nama loader/software server: `fabric`, `paper`, `bedrock`, `vanilla`, …
+ *
+ * Dipakai sebagai label DAN sebagai kunci sumber versi. Dulu Fabric/Forge
+ * dilipat jadi "vanilla" karena keduanya memakai daftar rilis Mojang — akibatnya
+ * panel menulis "Software: vanilla" untuk server Fabric. Sekarang loader
+ * dikembalikan apa adanya; `versionSource()` yang memilih sumber daftar versi.
+ */
 export function softwareOf(hay: string): string {
   const h = hay.toLowerCase();
   if (h.includes("bedrock")) return "bedrock";
   if (h.includes("purpur")) return "purpur";
   if (h.includes("paper")) return "paper";
-  // Vanilla/Fabric/Forge/Spigot semuanya memakai daftar versi rilis Mojang.
+  if (h.includes("spigot")) return "spigot";
+  if (h.includes("neoforge")) return "neoforge";
+  if (h.includes("forge")) return "forge";
+  if (h.includes("fabric")) return "fabric";
+  if (h.includes("quilt")) return "quilt";
+  if (h.includes("velocity")) return "velocity";
+  if (h.includes("bungeecord")) return "bungeecord";
+  return "vanilla";
+}
+
+/** Sumber daftar versi MC untuk software ini — bukan label yang dilihat user. */
+export function versionSource(software: string): string {
+  const sw = software.toLowerCase();
+  if (sw === "bedrock" || sw === "purpur" || sw === "paper") return sw;
+  // Fabric/Forge/NeoForge/Quilt/Spigot/Vanilla merilis mengikuti versi Mojang.
   return "vanilla";
 }
 

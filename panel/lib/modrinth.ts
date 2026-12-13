@@ -34,6 +34,20 @@ export function modsTarget(srv: WingsServer): ModsTarget {
   return { ok: true, kind: hit.kind, dir: hit.dir, loader: hit.loader, mc };
 }
 
+/**
+ * Facet katalog: hanya proyek yang JALAN DI SERVER.
+ *
+ * `server_side:unsupported` = mod klien murni (sodium, iris, xaero) — memasangnya
+ * di server cuma menambah jar yang tidak pernah dimuat. Panel ini panel server,
+ * jadi pilihan yang pasti sia-sia dibuang di sumbernya, bukan diberi label.
+ */
+function serverFacets(kind: ModKind, loader?: string | null): string[][] {
+  const facets: string[][] = [[`project_type:${kind}`]];
+  if (loader) facets.push([`categories:${loader}`]);
+  facets.push(["server_side:required", "server_side:optional"]);
+  return facets;
+}
+
 export type SearchHit = {
   slug: string;
   title: string;
@@ -51,8 +65,7 @@ export async function search(opts: {
   mc?: string | null;
   limit?: number;
 }): Promise<SearchHit[]> {
-  const facets: string[][] = [[`project_type:${opts.kind}`]];
-  if (opts.loader) facets.push([`categories:${opts.loader}`]);
+  const facets = serverFacets(opts.kind, opts.loader);
   if (opts.mc) facets.push([`versions:${opts.mc}`]);
   const url = new URL(`${API}/search`);
   url.searchParams.set("query", opts.q);
@@ -82,8 +95,7 @@ export async function popular(opts: {
   limit?: number;
   offset?: number;
 }): Promise<{ hits: SearchHit[]; total: number }> {
-  const facets: string[][] = [[`project_type:${opts.kind}`]];
-  if (opts.loader) facets.push([`categories:${opts.loader}`]);
+  const facets = serverFacets(opts.kind, opts.loader);
   if (opts.mc) facets.push([`versions:${opts.mc}`]);
   const url = new URL(`${API}/search`);
   url.searchParams.set("limit", String(Math.min(20, opts.limit ?? 10)));
