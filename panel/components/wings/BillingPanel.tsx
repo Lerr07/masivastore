@@ -13,7 +13,16 @@ type Order = { id: number; user_id: number; username?: string; plan: string; ser
 type Ledger = { delta: number; balance_after: number; ref: string | null; created_at: string };
 type UserRow = { id: number; username: string; name: string; role: string; balance: number };
 type Me = { balance: number; ledger: Ledger[]; subscriptions: Sub[]; topups: Topup[]; orders: Order[]; plans: Plan[]; role: string };
-type Admin = { subscriptions: Sub[]; orders: Order[]; topups: Topup[]; plans: Plan[]; users: UserRow[] };
+type NodeRow = { id: number; name: string; fqdn: string; location_id: number | null };
+type Admin = {
+  subscriptions: Sub[];
+  orders: Order[];
+  topups: Topup[];
+  plans: Plan[];
+  users: UserRow[];
+  nodes: NodeRow[];
+  default_node_id: number;
+};
 
 const rp = (n: number) => "Rp " + Math.round(n).toLocaleString("id-ID");
 const tgl = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
@@ -43,6 +52,8 @@ export default function BillingPanel() {
   const [mcver, setMcver] = useState("");
   const [versions, setVersions] = useState<string[]>([]);
   const [tab, setTab] = useState<"langganan" | "saldo" | "mutasi" | "riwayat">("langganan");
+  // Node tujuan per pesanan (admin memilih sebelum menyetujui). Kosong = node default.
+  const [orderNode, setOrderNode] = useState<Record<number, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -111,6 +122,12 @@ export default function BillingPanel() {
   const pendingTopups = (adm?.topups ?? []).filter((t) => t.status === "pending");
   const pendingOrders = (adm?.orders ?? []).filter((o) => o.status === "pending");
   const nameOf = (uid: number) => adm?.users.find((u) => u.id === uid)?.username ?? `#${uid}`;
+  // Label node untuk pesan hasil: pilihan eksplisit, atau nama node default.
+  const nodeLabel = (v?: string) => {
+    const nodes = adm?.nodes ?? [];
+    const id = v ? Number(v) : adm?.default_node_id;
+    return nodes.find((n) => n.id === id)?.name ?? `node ${id ?? "?"}`;
+  };
 
   return (
     <div>
@@ -164,7 +181,36 @@ export default function BillingPanel() {
                   <div className="mut">{o.username ?? `#${o.user_id}`} · {tgl(o.created_at)}</div>
                 </div>
                 <div className="btns">
-                  <button className="btn p" disabled={busy} onClick={() => act(() => jpost(`/api/billing/orders/${o.id}`, { action: "approve" }), `Server ${o.server_name} dibuat`)}>Setujui &amp; buat</button>
+                  <select
+                    aria-label={`Node untuk ${o.server_name}`}
+                    value={orderNode[o.id] ?? ""}
+                    onChange={(e) => setOrderNode((prev) => ({ ...prev, [o.id]: e.target.value }))}
+                    disabled={busy}
+                    className="mono"
+                  >
+                    <option value="">{(adm?.nodes ?? []).find((n) => n.id === adm?.default_node_id)?.name ?? "node default"} (default)</option>
+                    {(adm?.nodes ?? []).map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name} — {n.fqdn}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="btn p"
+                    disabled={busy}
+                    onClick={() =>
+                      act(
+                        () =>
+                          jpost(`/api/billing/orders/${o.id}`, {
+                            action: "approve",
+                            node_id: orderNode[o.id] ? Number(orderNode[o.id]) : null,
+                          }),
+                        `Server ${o.server_name} dibuat di ${nodeLabel(orderNode[o.id])}`,
+                      )
+                    }
+                  >
+                    Setujui &amp; buat
+                  </button>
                   <button className="btn ghost" disabled={busy} onClick={() => act(() => jpost(`/api/billing/orders/${o.id}`, { action: "reject" }), "Pesanan ditolak")}>Tolak</button>
                 </div>
               </div>
@@ -302,6 +348,24 @@ export default function BillingPanel() {
           dan tetap di dalam gate isAdmin — kalau tidak, klien melihat harga modal. */}
       {isAdmin && (
         <>
+          <div className="panel">
+            <div className="ph2"><h2>Node default</h2><span className="s">dipakai saat pesanan disetujui tanpa pilih node</span></div>
+            <div className="pad">
+              <select
+                aria-label="Node default"
+                value={adm?.default_node_id ?? ""}
+                disabled={busy}
+                onChange={(e) => act(() => jpost("/api/billing/admin", { op: "default_node", node_id: e.target.value ? Number(e.target.value) : null }, "PATCH"), "Node default diperbarui")}
+              >
+                {(adm?.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name} — {n.fqdn}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="panel">
             <div className="ph2"><h2>Harga paket</h2><span className="s">berlaku untuk pesanan berikutnya</span></div>
             <div className="node-form">

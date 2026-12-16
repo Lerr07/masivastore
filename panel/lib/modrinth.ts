@@ -22,8 +22,12 @@ export type ModsTarget =
 export function modsTarget(srv: WingsServer): ModsTarget {
   const hay = `${srv.egg.name} ${srv.name} ${srv.image} ${srv.env?.MC_VERSION ?? ""}`;
   const env = srv.env ?? {};
-  const mc =
-    env.MC_VERSION ?? env.SERVER_VERSION ?? env.MINECRAFT_VERSION ?? env.VERSION ?? null;
+  // Sisa kunci versi dari software lain (mis. MINECRAFT_VERSION pada server
+  // Fabric) tidak boleh menang atas kunci yang benar-benar dipakai egg.
+  const declared = new Set((srv.egg.json.variables ?? []).map((v) => v.env_variable));
+  const order = ["MC_VERSION", "MINECRAFT_VERSION", "BEDROCK_VERSION", "VANILLA_VERSION", "DL_VERSION", "SERVER_VERSION", "VERSION"];
+  const key = order.find((k) => declared.has(k) && env[k]) ?? order.find((k) => env[k]);
+  const mc = key ? (env[key] ?? null) : null;
 
   const hit = loaderOf(hay);
   if (!hit) {
@@ -135,13 +139,43 @@ export async function pickVersion(slug: string, loader?: string | null, mc?: str
   if (loader) url.searchParams.set("loaders", JSON.stringify([loader]));
   if (mc) url.searchParams.set("game_versions", JSON.stringify([mc]));
   const res = await fetch(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`Modrinth version ${res.status}`);
+  if (!res.ok) {
+    // Modrinth menjawab 404 baik untuk proyek yang tak ada maupun kombo
+    // slug+loader+MC tanpa build — bedakan supaya pesannya bisa ditindak.
+    if (res.status === 404) {
+      const proj = await fetch(`${API}/project/${encodeURIComponent(slug)}`, {
+        headers: { "User-Agent": UA },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
+      if (!proj?.ok) throw new Error(`proyek "${slug}" tidak ada di Modrinth`);
+      const gv = await versionGameVersions(slug);
+      throw new Error(
+        `tidak ada build ${slug} untuk${loader ? ` ${loader}` : ""}${mc ? ` / MC ${mc}` : ""}` +
+          (gv.length ? ` — tersedia: ${gv.slice(0, 8).join(", ")}` : " — cek halaman proyeknya"),
+      );
+    }
+    throw new Error(`Modrinth version ${res.status}`);
+  }
   const list = (await res.json()) as Version[];
   if (!Array.isArray(list) || list.length === 0) {
     throw new Error(`tidak ada versi ${slug} untuk ${loader ?? "loader apa pun"}${mc ? ` / MC ${mc}` : ""}`);
   }
   const preferred = list.find((v) => v.version_type === "release") ?? list[0];
   return preferred;
+}
+
+/** Versi MC yang benar-benar punya build untuk proyek ini (untuk pesan galat). */
+async function versionGameVersions(slug: string): Promise<string[]> {
+  const r = await fetch(`${API}/project/${encodeURIComponent(slug)}/version`, {
+    headers: { "User-Agent": UA },
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  if (!r?.ok) return [];
+  const list = (await r.json().catch(() => [])) as Version[];
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  for (const v of list) for (const g of v.game_versions ?? []) seen.add(g);
+  return [...seen].slice(0, 12);
 }
 
 /** Unduh file utama versi ke folder tujuan; kembalikan nama file. */

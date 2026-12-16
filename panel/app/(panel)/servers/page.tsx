@@ -27,8 +27,10 @@ type Row = {
   domain: string | null;
 };
 
-type EggRow = { id: number; name: string; images: Record<string, string> };
+type EggRow = { id: number; name: string; images: Record<string, string>; nest_id: number | null; nest: string | null };
 type UserRow = { id: number; username: string; name: string; role: string };
+type NodeRow = { id: number; name: string; fqdn: string; location_id: number | null };
+type LocRow = { id: number; short: string };
 
 const chipFor = (state: string | null) =>
   state === "running"
@@ -63,23 +65,27 @@ export default function ServersPage() {
   const [publicPort, setPublicPort] = useState("");
   const [ownerId, setOwnerId] = useState<number | "">("");
   const [nodeId, setNodeId] = useState<number | "">("");
-  const [nodes, setNodes] = useState<{ id: number; name: string; fqdn: string }[]>([]);
+  const [nodes, setNodes] = useState<NodeRow[]>([]);
+  const [locations, setLocations] = useState<LocRow[]>([]);
+  const [locFilter, setLocFilter] = useState<"all" | number>("all");
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [s, e, me, u, nd] = await Promise.all([
+      const [s, e, me, u, nd, lc] = await Promise.all([
         api<Row[]>("/api/wings/servers"),
         api<EggRow[]>("/api/wings/eggs").catch(() => []),
         api<{ user?: { role?: string } }>("/api/me").catch(() => ({} as { user?: { role?: string } })),
         api<{ users: UserRow[] }>("/api/users").catch(() => ({ users: [] })),
-        api<{ id: number; name: string; fqdn: string }[] | { error?: string }>("/api/wings/nodes").catch(() => []),
+        api<NodeRow[] | { error?: string }>("/api/wings/nodes").catch(() => []),
+        api<LocRow[]>("/api/wings/locations").catch(() => []),
       ]);
       setRows(s);
       setEggs(Array.isArray(e) ? e : []);
       setUsers(Array.isArray(u.users) ? u.users : []);
       setIsAdmin(me.user?.role === "owner");
       setNodes(Array.isArray(nd) ? nd : []);
+      setLocations(Array.isArray(lc) ? lc : []);
       if (eggId === "" && Array.isArray(e) && e.length > 0) setEggId(e[0].id);
     } catch (e) {
       setError((e as Error).message);
@@ -138,6 +144,18 @@ export default function ServersPage() {
     }
   };
 
+  // Server disaring per lokasi node-nya; server tanpa node tetap tampil di "semua".
+  const nodeLoc = new Map(nodes.map((n) => [n.id, n.location_id] as const));
+  const visible =
+    locFilter === "all"
+      ? (rows ?? [])
+      : (rows ?? []).filter((r) => r.node_id != null && nodeLoc.get(r.node_id) === locFilter);
+  const ownerName = (id: number | null) => {
+    if (!id) return "";
+    const u = users.find((x) => x.id === id);
+    return u ? u.username : `#${id}`;
+  };
+
   return (
     <>
       <div className="ph">
@@ -149,10 +167,28 @@ export default function ServersPage() {
 
       {error ? <ErrorBanner message={error} onRetry={() => void load()} /> : null}
 
-      <Panel title="Daftar server" sub={rows ? `${rows.length} server` : "memuat…"}>
+      <Panel title="Daftar server" sub={rows ? `${visible.length} server` : "memuat…"}>
+        {isAdmin && locations.length > 0 ? (
+          <div className="pad" style={{ paddingBottom: 0 }}>
+            <label>
+              <span className="hint">Lokasi</span>{" "}
+              <select
+                value={locFilter === "all" ? "all" : locFilter}
+                onChange={(e) => setLocFilter(e.target.value === "all" ? "all" : Number(e.target.value))}
+              >
+                <option value="all">semua lokasi</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.short}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
         {rows === null ? (
           <SkeletonLines rows={5} />
-        ) : rows.length === 0 ? (
+        ) : visible.length === 0 ? (
           <EmptyState
             title="Belum ada server"
             message={
@@ -163,7 +199,7 @@ export default function ServersPage() {
           />
         ) : (
           <div className="list">
-            {rows.map((r) => (
+            {visible.map((r) => (
               <div key={r.uuid} className="row">
                 <span className={`dot ${r.state === "running" ? "doton" : "dot"}`} />
                 <div className="nm">
@@ -176,7 +212,7 @@ export default function ServersPage() {
                     {r.install_status ? ` · ${r.install_status}` : ""}
                     {r.hostname ? ` · ${r.hostname}` : ""}
                     {nodes.length > 1 ? ` · node ${r.node}` : ""}
-                    {isAdmin && r.owner_id ? ` · pemilik: #${r.owner_id}` : ""}
+                    {isAdmin && ownerName(r.owner_id) ? ` · pemilik: ${ownerName(r.owner_id)}` : ""}
                   </span>
                 </div>
                 <span className={chipFor(r.state)}>{r.state ?? "tak diketahui"}</span>
@@ -214,10 +250,16 @@ export default function ServersPage() {
               <label>
                 <span className="hint">Egg</span>
                 <select value={eggId} onChange={(e) => setEggId(Number(e.target.value))} style={{ width: "100%", maxWidth: 360 }}>
-                  {eggs.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
+                  {(Array.from(new Set(eggs.map((e) => e.nest ?? ""))) as string[]).map((nest) => (
+                    <optgroup key={nest || "none"} label={nest || "tanpa nest"}>
+                      {eggs
+                        .filter((e) => (e.nest ?? "") === nest)
+                        .map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.name}
+                          </option>
+                        ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>

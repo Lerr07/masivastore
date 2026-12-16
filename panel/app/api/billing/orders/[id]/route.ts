@@ -10,9 +10,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!me) return NextResponse.json({ error: "belum masuk" }, { status: 401 });
   if (!isOwner(me)) return NextResponse.json({ error: "hanya admin" }, { status: 403 });
   const { id } = await ctx.params;
-  const body = (await req.json().catch(() => ({}))) as { action?: string };
+  const body = (await req.json().catch(() => ({}))) as { action?: string; node_id?: number | null };
   if (body.action === "approve") {
-    const r = await approveOrder(Number(id), me.uid);
+    const nodeId = body.node_id ? Math.floor(Number(body.node_id)) : null;
+    const r = await approveOrder(Number(id), me.uid, nodeId);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
     return NextResponse.json({ ok: true, uuid: r.uuid });
   }

@@ -9,6 +9,8 @@ import { Panel } from "@/components/ui/Panel";
 import { ErrorBanner } from "@/components/ui/States";
 import { useToast } from "@/components/providers/ToastProvider";
 
+type LocationRow = { id: number; short: string; description: string };
+
 type NodeRow = {
   id: number;
   uuid: string;
@@ -20,6 +22,8 @@ type NodeRow = {
   behind_proxy: boolean;
   domain: string;
   public_host: string;
+  location_id: number | null;
+  sftp_enabled: boolean;
   token_id_masked: string | null;
   configured: boolean;
 };
@@ -32,15 +36,20 @@ const emptyNew = {
   sftp_port: "2022",
   domain: "",
   public_host: "",
+  location_id: "" as number | "",
 };
 
 export default function NodePage() {
   const { show } = useToast();
   const [nodes, setNodes] = useState<NodeRow[]>([]);
+  const [locations, setLocations] = useState<LocationRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [allowed, setAllowed] = useState<boolean | null>(null);
-  const [form, setForm] = useState(emptyNew);
+  const [form, setForm] = useState<typeof emptyNew>(emptyNew);
   const [creating, setCreating] = useState(false);
+  const [newLoc, setNewLoc] = useState("");
+  const [newLocDesc, setNewLocDesc] = useState("");
+  const [busyLoc, setBusyLoc] = useState(false);
 
   useEffect(() => {
     // Halaman node = wewenang admin. Klien tidak melihat apa pun di sini.
@@ -57,11 +66,57 @@ export default function NodePage() {
     setNodes(j);
   }, []);
 
+  const loadLocations = useCallback(async () => {
+    const res = await fetch("/api/wings/locations");
+    const j = (await res.json().catch(() => null)) as LocationRow[] | { error?: string } | null;
+    if (!res.ok || !Array.isArray(j)) throw new Error((j as { error?: string })?.error ?? `HTTP ${res.status}`);
+    setLocations(j);
+  }, []);
+
+  const addLocation = async () => {
+    if (!newLoc.trim()) return;
+    setBusyLoc(true);
+    try {
+      const res = await fetch("/api/wings/locations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ short: newLoc.trim(), description: newLocDesc.trim() }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string; id?: number };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show(`lokasi ${newLoc.trim()} dibuat — sekarang node bisa ditambahkan`);
+      setNewLoc("");
+      setNewLocDesc("");
+      await loadLocations();
+      setForm((f) => ({ ...f, location_id: f.location_id === "" && j.id ? j.id : f.location_id }));
+    } catch (e) {
+      show((e as Error).message, "err");
+    } finally {
+      setBusyLoc(false);
+    }
+  };
+
+  const removeLocation = async (loc: LocationRow) => {
+    if (!confirm(`Hapus lokasi "${loc.short}"? Node di dalamnya harus dipindah dulu.`)) return;
+    try {
+      const res = await fetch(`/api/wings/locations?id=${loc.id}`, { method: "DELETE" });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show("lokasi dihapus");
+      await loadLocations();
+      await loadNodes();
+    } catch (e) {
+      show((e as Error).message, "err");
+    }
+  };
+
+
   useEffect(() => {
     if (allowed !== true) return;
     setError(null);
-    void loadNodes().catch((e) => setError((e as Error).message));
-  }, [allowed, loadNodes]);
+    void loadNodes().catch((e: unknown) => setError((e as Error).message));
+    void loadLocations().catch((e: unknown) => setError((e as Error).message));
+  }, [allowed, loadNodes, loadLocations]);
 
   const createNode = async () => {
     setCreating(true);
@@ -77,17 +132,34 @@ export default function NodePage() {
           sftp_port: Number(form.sftp_port) || 2022,
           domain: form.domain,
           public_host: form.public_host,
+          location_id: form.location_id === "" ? 0 : form.location_id,
         }),
       });
       const j = (await res.json().catch(() => ({}))) as { error?: string; node?: NodeRow };
       if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      setForm(emptyNew);
+      setForm({ ...emptyNew, location_id: form.location_id });
       await loadNodes();
       show("Node ditambahkan — buka detailnya untuk config.yml dan alokasi port");
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const saveNodeLocation = async (node: NodeRow, locationId: number) => {
+    try {
+      const res = await fetch("/api/wings/nodes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: node.id, location_id: locationId }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      show(`node ${node.name} dipindah lokasi`);
+      await loadNodes();
+    } catch (e) {
+      show((e as Error).message, "err");
     }
   };
 
@@ -126,6 +198,57 @@ export default function NodePage() {
 
       {error ? <ErrorBanner message={error} onRetry={() => void loadNodes()} /> : null}
 
+      <Panel title="Lokasi" sub={`${locations.length} lokasi`}>
+        <div className="pad">
+          <p className="hint" style={{ margin: "0 0 12px" }}>
+            Lokasi dikelompokkan lebih dulu, baru node. Node wajib punya lokasi (sama seperti Pterodactyl), karena
+            port publik & region ditampilkan per lokasi ke klien.
+          </p>
+          <div className="list">
+            {locations.length === 0 ? (
+              <p className="hint" style={{ margin: 0 }}>
+                Belum ada lokasi — buat satu di bawah sebelum menambah node.
+              </p>
+            ) : (
+              locations.map((l) => (
+                <div key={l.id} className="row">
+                  <div className="nm">
+                    <b>{l.short}</b>
+                    <span>
+                      {l.description || "tanpa deskripsi"}
+                      {" · "}
+                      {nodes.filter((n) => n.location_id === l.id).length} node
+                    </span>
+                  </div>
+                  <div className="acts">
+                    <button className="s" onClick={() => void removeLocation(l)}>
+                      hapus
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+            <input
+              value={newLoc}
+              onChange={(e) => setNewLoc(e.target.value)}
+              placeholder="Jakarta-1"
+              style={{ maxWidth: 200 }}
+            />
+            <input
+              value={newLocDesc}
+              onChange={(e) => setNewLocDesc(e.target.value)}
+              placeholder="deskripsi (opsional)"
+              style={{ maxWidth: 260 }}
+            />
+            <button className="p" onClick={() => void addLocation()} disabled={busyLoc || !newLoc.trim()}>
+              {busyLoc ? "menyimpan…" : "Tambah lokasi"}
+            </button>
+          </div>
+        </div>
+      </Panel>
+
       <Panel title="Daftar node" sub={`${nodes.length} mesin`}>
         <div className="list">
           {nodes.map((n) => (
@@ -140,9 +263,22 @@ export default function NodePage() {
                   {n.configured ? "token ada" : "token kosong"}
                   {n.behind_proxy ? " · di balik proxy panel" : ""}
                   {n.domain ? ` · ${n.domain}` : null}
+                  {n.sftp_enabled ? ` · sftp :${n.sftp_port}` : " · sftp mati"}
                 </span>
               </div>
               <div className="acts">
+                <select
+                  value={n.location_id ?? ""}
+                  onChange={(e) => void saveNodeLocation(n, Number(e.target.value))}
+                  style={{ maxWidth: 160 }}
+                >
+                  <option value="">— tanpa lokasi —</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.short}
+                    </option>
+                  ))}
+                </select>
                 <Link href={`/node/${n.id}`} className="s">
                   detail
                 </Link>
@@ -170,6 +306,20 @@ export default function NodePage() {
             }}
             style={{ display: "grid", gap: 12, maxWidth: 620 }}
           >
+            <label>
+              <span className="hint">Lokasi (wajib)</span>
+              <select
+                value={form.location_id}
+                onChange={(e) => setForm({ ...form, location_id: e.target.value ? Number(e.target.value) : "" })}
+              >
+                <option value="">— pilih lokasi —</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.short}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label>
               <span className="hint">Nama node</span>
               <input

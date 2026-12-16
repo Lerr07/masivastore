@@ -59,6 +59,18 @@ export function ensureWingsSchema(): void {
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS locations (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      short       TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at  TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS nests (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      name        TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at  TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS nodes (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
       uuid         TEXT NOT NULL UNIQUE,
@@ -118,7 +130,114 @@ export function ensureWingsSchema(): void {
   // remote (mis. 2024 = tunnel node → VPS). NULL/kosong = node tanpa volume remote.
   const nodeCols = (db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>).map((c) => c.name);
   if (!nodeCols.includes("ssh_port")) db.exec("ALTER TABLE nodes ADD COLUMN ssh_port INTEGER");
+  // location_id: lokasi node (baris pertama di `locations`). NULL = belum ditugaskan.
+  if (!nodeCols.includes("location_id")) db.exec("ALTER TABLE nodes ADD COLUMN location_id INTEGER");
+  // sftp_enabled: buka SFTP publik untuk node ini (port di-bind Wings).
+  if (!nodeCols.includes("sftp_enabled")) db.exec("ALTER TABLE nodes ADD COLUMN sftp_enabled INTEGER NOT NULL DEFAULT 1");
+  // eggs.nest_id: nest pemilik egg (Minecraft, Source, …). NULL = belum masuk nest.
+  const eggCols = (db.prepare("PRAGMA table_info(eggs)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!eggCols.includes("nest_id")) db.exec("ALTER TABLE eggs ADD COLUMN nest_id INTEGER");
+  if (!eggCols.includes("description")) db.exec("ALTER TABLE eggs ADD COLUMN description TEXT");
   seedLocalNode();
+}
+
+// ---------- locations ----------
+
+export type LocationRow = { id: number; short: string; description: string; created_at: string };
+
+/** Lokasi = grup node (ala Pterodactyl). Node wajib punya satu sebelum didaftarkan. */
+export function dbListLocations(): LocationRow[] {
+  ensureWingsSchema();
+  return getDb().prepare("SELECT * FROM locations ORDER BY short").all() as LocationRow[];
+}
+
+export function dbGetLocation(id: number): LocationRow | null {
+  ensureWingsSchema();
+  return (getDb().prepare("SELECT * FROM locations WHERE id = ?").get(id) as LocationRow | undefined) ?? null;
+}
+
+export function dbInsertLocation(short: string, description = ""): number {
+  ensureWingsSchema();
+  const dup = getDb().prepare("SELECT id FROM locations WHERE lower(short) = lower(?)").get(short) as
+    | { id: number }
+    | undefined;
+  if (dup) throw new Error(`lokasi "${short}" sudah ada`);
+  const info = getDb()
+    .prepare("INSERT INTO locations(short,description,created_at) VALUES(?,?,?)")
+    .run(short, description, new Date().toISOString());
+  return Number(info.lastInsertRowid);
+}
+
+export function dbUpdateLocation(id: number, patch: { short?: string; description?: string }): boolean {
+  ensureWingsSchema();
+  const sets: string[] = [];
+  const args: string[] = [];
+  if (patch.short !== undefined) {
+    const dup = getDb().prepare("SELECT id FROM locations WHERE lower(short) = lower(?) AND id <> ?").get(patch.short, id);
+    if (dup) throw new Error(`lokasi "${patch.short}" sudah ada`);
+    sets.push("short = ?");
+    args.push(patch.short);
+  }
+  if (patch.description !== undefined) {
+    sets.push("description = ?");
+    args.push(patch.description);
+  }
+  if (!sets.length) return false;
+  args.push(String(id));
+  return Number(getDb().prepare(`UPDATE locations SET ${sets.join(", ")} WHERE id = ?`).run(...args).changes) > 0;
+}
+
+/** Lokasi hanya boleh dihapus kalau tidak ada node di dalamnya. */
+export function dbDeleteLocation(id: number): { ok: boolean; reason?: string } {
+  ensureWingsSchema();
+  const used = (getDb().prepare("SELECT COUNT(*) AS n FROM nodes WHERE location_id = ?").get(id) as { n: number }).n;
+  if (Number(used) > 0) return { ok: false, reason: `masih ada ${used} node di lokasi ini` };
+  getDb().prepare("DELETE FROM locations WHERE id = ?").run(id);
+  return { ok: true };
+}
+
+export function dbCountNodesInLocation(id: number): number {
+  ensureWingsSchema();
+  return Number((getDb().prepare("SELECT COUNT(*) AS n FROM nodes WHERE location_id = ?").get(id) as { n: number }).n);
+}
+
+// ---------- nests ----------
+
+export type NestRow = { id: number; name: string; description: string; created_at: string; eggs?: number };
+
+/** Nest = grup egg (Minecraft, Source, …). Egg tanpa nest tetap bisa dipakai. */
+export function dbListNests(): NestRow[] {
+  ensureWingsSchema();
+  return getDb()
+    .prepare(
+      `SELECT n.*, (SELECT COUNT(*) FROM eggs e WHERE e.nest_id = n.id) AS eggs
+       FROM nests n ORDER BY n.name`,
+    )
+    .all() as NestRow[];
+}
+
+export function dbInsertNest(name: string, description = ""): number {
+  ensureWingsSchema();
+  const dup = getDb().prepare("SELECT id FROM nests WHERE lower(name) = lower(?)").get(name) as { id: number } | undefined;
+  if (dup) throw new Error(`nest "${name}" sudah ada`);
+  const info = getDb()
+    .prepare("INSERT INTO nests(name,description,created_at) VALUES(?,?,?)")
+    .run(name, description, new Date().toISOString());
+  return Number(info.lastInsertRowid);
+}
+
+export function dbDeleteNest(id: number): { ok: boolean; reason?: string } {
+  ensureWingsSchema();
+  const eggs = (getDb().prepare("SELECT COUNT(*) AS n FROM eggs WHERE nest_id = ?").get(id) as { n: number }).n;
+  if (Number(eggs) > 0) return { ok: false, reason: `masih ada ${eggs} egg di nest ini` };
+  getDb().prepare("DELETE FROM nests WHERE id = ?").run(id);
+  return { ok: true };
+}
+
+/** Pindahkan egg ke nest lain (NULL = keluarkan dari nest). */
+export function dbSetEggNest(eggId: number, nestId: number | null): boolean {
+  ensureWingsSchema();
+  return Number(getDb().prepare("UPDATE eggs SET nest_id = ? WHERE id = ?").run(nestId, eggId).changes) > 0;
 }
 
 // ---------- nodes ----------
@@ -140,6 +259,10 @@ export type NodeRow = {
   disk_mb: number;
   /** Port SSH mesin node untuk sshfs volume remote; NULL = volume tak dijangkau. */
   ssh_port: number | null;
+  /** Lokasi node (baris `locations`); NULL = belum ditugaskan. */
+  location_id: number | null;
+  /** 1 = Wings membuka SFTP publik di node ini. */
+  sftp_enabled: number;
 };
 
 /**
@@ -230,6 +353,8 @@ export type NodePatch = Partial<
     | "memory_mb"
     | "disk_mb"
     | "ssh_port"
+    | "location_id"
+    | "sftp_enabled"
   >
 >;
 
@@ -237,8 +362,8 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
   ensureWingsSchema();
   const info = getDb()
     .prepare(
-      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO nodes(uuid,name,fqdn,scheme,daemon_port,sftp_port,behind_proxy,token_id,token,domain,public_host,memory_mb,disk_mb,location_id,sftp_enabled,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       input.uuid,
@@ -254,6 +379,8 @@ export function dbInsertNode(input: { uuid: string; name: string; fqdn: string }
       input.public_host ?? "",
       input.memory_mb ?? 0,
       input.disk_mb ?? 0,
+      input.location_id ?? null,
+      input.sftp_enabled ?? 1,
       new Date().toISOString(),
     );
   return Number(info.lastInsertRowid);
@@ -283,6 +410,39 @@ export function dbDeleteNode(id: number): { ok: boolean; reason?: string } {
   if (Number(used.n) > 0) return { ok: false, reason: `masih ada ${used.n} server di node ini` };
   getDb().prepare("DELETE FROM nodes WHERE id = ?").run(id);
   return { ok: true };
+}
+
+// ---------- node default ----------
+
+/**
+ * Node yang dipakai saat pembuat server TIDAK menyebut node (mis. pesanan klien
+ * yang disetujui admin tanpa pilih node, atau alokasi tanpa node_id).
+ *
+ * Sengaja terpisah dari dbLocalNode(): node "lokal" adalah tempat panel membaca
+ * volume di filesystemnya sendiri (volumeRootFor), sedangkan default_node murni
+ * pilihan kebijakan admin dan boleh menunjuk node remote mana pun.
+ */
+export function dbDefaultNodeId(): number {
+  ensureWingsSchema();
+  const row = getDb().prepare("SELECT value FROM node_config WHERE key = 'default_node'").get() as
+    | { value: string }
+    | undefined;
+  const id = Number(row?.value);
+  if (Number.isInteger(id) && dbGetNode(id)) return id;
+  return dbLocalNode()?.id ?? 1;
+}
+
+/** Set node default. nodeId harus ada; 0/null = kembali ke node lokal. */
+export function dbSetDefaultNodeId(nodeId: number | null): void {
+  ensureWingsSchema();
+  if (!nodeId) {
+    getDb().prepare("DELETE FROM node_config WHERE key = 'default_node'").run();
+    return;
+  }
+  if (!dbGetNode(nodeId)) throw new Error("node tidak ada");
+  getDb()
+    .prepare("INSERT INTO node_config(key,value) VALUES('default_node',?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(String(nodeId));
 }
 
 // ---------- node_config (kompat: token node pertama) ----------
@@ -511,15 +671,22 @@ export function serverAddress(
 
 // ---------- eggs ----------
 
-type EggRow = { id: number; uuid: string; name: string; data: string };
+type EggRow = { id: number; uuid: string; name: string; data: string; nest_id: number | null };
 
 function rowToEgg(r: EggRow): EggRecord {
-  return { id: r.id, uuid: r.uuid, name: r.name, json: JSON.parse(r.data) as Egg };
+  return { id: r.id, uuid: r.uuid, name: r.name, nest_id: r.nest_id ?? null, json: JSON.parse(r.data) as Egg };
 }
 
-export function dbListEggs(): EggRecord[] {
+export function dbListEggs(nestId?: number | null): EggRecord[] {
   ensureWingsSchema();
-  return (getDb().prepare("SELECT * FROM eggs ORDER BY name").all() as EggRow[]).map(rowToEgg);
+  const rows = (
+    nestId === undefined
+      ? getDb().prepare("SELECT * FROM eggs ORDER BY name").all()
+      : nestId === null
+        ? getDb().prepare("SELECT * FROM eggs WHERE nest_id IS NULL ORDER BY name").all()
+        : getDb().prepare("SELECT * FROM eggs WHERE nest_id = ? ORDER BY name").all(nestId)
+  ) as EggRow[];
+  return rows.map(rowToEgg);
 }
 
 export function dbGetEgg(id: number): EggRecord | null {
@@ -529,13 +696,20 @@ export function dbGetEgg(id: number): EggRecord | null {
 }
 
 /** Impor egg JSON (format Pterodactyl PTDL_v2). Mengembalikan id egg. */
-export function dbInsertEgg(json: Egg): number {
+export function dbInsertEgg(json: Egg, nestId: number | null = null): number {
   ensureWingsSchema();
+  const name = json.name ?? "Tanpa nama";
+  // Impor diulang (seed, klik dua kali) tidak boleh menggandakan egg: nama sama
+  // di nest yang sama dianggap egg yang sama dan dipakai ulang.
+  const dup = getDb()
+    .prepare("SELECT id FROM eggs WHERE lower(name) = lower(?) AND IFNULL(nest_id, 0) = ?")
+    .get(name, nestId ?? 0) as { id: number } | undefined;
+  if (dup) return dup.id;
   const uuid = randomUUID();
   const now = new Date().toISOString();
   const info = getDb()
-    .prepare("INSERT INTO eggs(uuid,name,data,created_at) VALUES(?,?,?,?)")
-    .run(uuid, json.name ?? "Tanpa nama", JSON.stringify(json), now);
+    .prepare("INSERT INTO eggs(uuid,name,data,nest_id,description,created_at) VALUES(?,?,?,?,?,?)")
+    .run(uuid, name, JSON.stringify(json), nestId, json.description ?? null, now);
   return Number(info.lastInsertRowid);
 }
 
@@ -591,6 +765,7 @@ function rowToWingsServer(r: WsRow, egg: EggRecord): WingsServer {
     image: r.image,
     startup: r.startup,
     status: r.install_status,
+    installed_at: r.installed_at ?? null,
     skip_install: r.skip_install === 1,
   };
 }
@@ -653,7 +828,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   const uuid = randomUUID();
   const now = new Date().toISOString();
   // Port dan subdomain tidak diketik tangan: diambil dari pengaturan node.
-  const nodeId = input.node_id ?? dbLocalNode()?.id ?? 1;
+  const nodeId = input.node_id ?? dbDefaultNodeId();
   // Port selalu berasal dari kolam alokasi node (satu port satu entri). Port
   // publik NAT ikut dibawa alokasi itu.
   let publicPort = input.public_port ?? null;
@@ -668,6 +843,19 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
     if (!slot) throw new Error(`port ${port} tidak ada di kolam node ini`);
     if (slot.server_uuid) throw new Error(`port ${port} sudah dipakai server lain di node ini`);
     publicPort = publicPort ?? slot.public_port;
+  }
+  // Slot kedua: satu server boleh memegang 2 port (Java di port utama,
+  // Bedrock/Geyser di port sendiri). Diambil dari kolam yang sama dan langsung
+  // diikat ke server ini supaya tidak diberikan ke server lain. Kalau kolam
+  // tinggal satu slot, server tetap dibuat dengan satu port saja.
+  const extraPorts = [...(input.extra_ports ?? [])];
+  if (!extraPorts.length) {
+    // dbTakeFreePort masih memulangkan `port` (belum diikat), jadi cari slot
+    // lain langsung: satu server = Java di port utama + Bedrock di slot kedua.
+    const free2 = getDb()
+      .prepare("SELECT port FROM node_ports WHERE node_id = ? AND server_uuid IS NULL AND port <> ? ORDER BY port LIMIT 1")
+      .get(nodeId, port) as { port: number } | undefined;
+    if (free2) extraPorts.push(free2.port);
   }
   const domain = input.domain?.trim().toLowerCase() || dbNextServerDomain(nodeId, input.name);
   getDb()
@@ -694,13 +882,14 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       publicPort,
       domain,
       input.owner_id ?? null,
-      JSON.stringify(input.extra_ports ?? []),
+      JSON.stringify(extraPorts),
       JSON.stringify(input.env ?? {}),
       input.suspended ? 1 : 0,
       input.skip_install ? 1 : 0,
       now,
     );
   dbBindNodePort(nodeId, port, uuid);
+  for (const p2 of extraPorts) dbBindNodePort(nodeId, p2, uuid);
   return uuid;
 }
 
@@ -728,6 +917,8 @@ export type WingsServerPatch = {
   owner_id?: number | null;
   suspended?: boolean;
   env?: Record<string, string>;
+  /** Alokasi tambahan (di luar port utama) — dipetakan Wings sebagai mappings. */
+  extra_ports?: number[];
   /** true = lewati install script egg pada start berikutnya (dipakai migrasi). */
   skip_install?: boolean;
 };
@@ -756,6 +947,7 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
   if (patch.suspended !== undefined) put("suspended", patch.suspended ? 1 : 0);
   if (patch.skip_install !== undefined) put("skip_install", patch.skip_install ? 1 : 0);
   if (patch.env !== undefined) put("env_json", JSON.stringify(patch.env));
+  if (patch.extra_ports !== undefined) put("extra_ports", JSON.stringify(patch.extra_ports));
   if (sets.length === 0) return false;
   args.push(uuid);
   const info = getDb().prepare(`UPDATE wings_servers SET ${sets.join(", ")} WHERE uuid = ?`).run(...args);

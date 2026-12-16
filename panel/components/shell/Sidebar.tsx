@@ -15,6 +15,7 @@ const NAV = [
   { href: "/billing", label: "Billing", icon: "wallet" },
   { href: "/eggs", label: "Eggs", icon: "mods", adminOnly: true },
   { href: "/node", label: "Node", icon: "agent", adminOnly: true },
+  { href: "/users", label: "Users", icon: "user", adminOnly: true },
   { href: "/account", label: "Akun saya", icon: "user" },
 ] as const;
 // `me` diisi layout dari sesi login; tanpa auth (MC_AUTH bukan 1) tetap seperti dulu.

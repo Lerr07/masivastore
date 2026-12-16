@@ -17,7 +17,15 @@ import {
   dbSetTopup,
   getDb,
 } from "./db";
-import { dbFindWingsServer, dbInsertWingsServer, dbListEggs, dbUpdateWingsServer, dbUsedPublicPorts } from "./wings-db";
+import {
+  dbDefaultNodeId,
+  dbFindWingsServer,
+  dbGetNode,
+  dbInsertWingsServer,
+  dbListEggs,
+  dbUpdateWingsServer,
+  dbUsedPublicPorts,
+} from "./wings-db";
 import { wingsCreateServer, wingsPower, wingsSyncServer } from "./wings-client";
 
 export { dbBalance, dbCreateOrder, dbCreateTopup, dbGetOrder, dbGetTopup, dbListOrders, dbListTopups, dbSetOrder, dbSetTopup };
@@ -260,7 +268,12 @@ function eggForLoader(loader: string) {
 }
 
 /** Setujui pesanan: potong saldo, buat server Wings, catat langganan. */
-export async function approveOrder(id: number, deciderId: number): Promise<{ ok: boolean; uuid?: string; error?: string }> {
+export async function approveOrder(
+  id: number,
+  deciderId: number,
+  /** Node tujuan pilihan admin; kosong = node default panel. */
+  nodeId?: number | null,
+): Promise<{ ok: boolean; uuid?: string; error?: string }> {
   const order = dbGetOrder(id);
   if (!order) return { ok: false, error: "pesanan tidak ada" };
   if (order.status !== "pending") return { ok: false, error: `pesanan sudah berstatus ${order.status}` };
@@ -268,6 +281,9 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
   if (!plan) return { ok: false, error: "paket tidak dikenal" };
   const egg = eggForLoader(order.loader);
   if (!egg) return { ok: false, error: "tidak ada egg untuk loader ini" };
+  // Admin boleh memilih node saat menyetujui; kalau tidak, pakai node default.
+  const targetNode = nodeId ?? dbDefaultNodeId();
+  if (!dbGetNode(targetNode)) return { ok: false, error: "node tujuan tidak ada" };
   const image = Object.values(egg.json.docker_images ?? {})[0] as string | undefined;
   if (!image) return { ok: false, error: "egg tidak punya docker image" };
 
@@ -284,6 +300,7 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
     disk_mb: plan.storage_gb * 1024,
     cpu_percent: plan.cpu_pct,
     owner_id: order.user_id,
+    node_id: targetNode,
     env: order.mc_version ? { MC_VERSION: order.mc_version } : {},
       skip_install: false,
     });
@@ -303,7 +320,7 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
   }
   createSub(uuid, order.user_id, plan);
   dbSetOrder(id, { status: "active", server_id: uuid, decided_at: nowIso(), decided_by: deciderId });
-  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id });
+  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id, node: targetNode });
   return { ok: true, uuid };
 }
 

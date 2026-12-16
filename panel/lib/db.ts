@@ -774,6 +774,82 @@ export function dbListUsers(): Array<Omit<UserRow, "pass_hash">> {
     .all() as Array<Omit<UserRow, "pass_hash">>;
 }
 
+/** Buat akun dari panel admin (username dipilih sendiri, tidak diturunkan dari email). */
+export function dbCreateUser(input: {
+  username: string;
+  name: string;
+  passHash: string;
+  role: "owner" | "member";
+  email?: string | null;
+}): UserRow {
+  if (dbUserByUsername(input.username)) throw new Error(`username "${input.username}" sudah dipakai`);
+  if (input.email && dbUserByEmail(input.email)) throw new Error(`email "${input.email}" sudah dipakai`);
+  getDb()
+    .prepare(
+      `INSERT INTO users (username, name, pass_hash, role, email, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      input.username,
+      input.name.trim() || input.username,
+      input.passHash,
+      input.role,
+      input.email ? input.email.toLowerCase() : null,
+      new Date().toISOString(),
+    );
+  return dbUserByUsername(input.username) as UserRow;
+}
+
+/** Ubah profil akun. `passHash` kosong = password tidak disentuh. */
+export function dbUpdateUser(
+  userId: number,
+  patch: { name?: string; role?: "owner" | "member"; email?: string | null; passHash?: string },
+): boolean {
+  const sets: string[] = [];
+  const args: (string | number | null)[] = [];
+  if (patch.name !== undefined) {
+    sets.push("name = ?");
+    args.push(patch.name.trim());
+  }
+  if (patch.role !== undefined) {
+    sets.push("role = ?");
+    args.push(patch.role);
+  }
+  if (patch.email !== undefined) {
+    const email = patch.email ? patch.email.toLowerCase() : null;
+    if (email) {
+      const dup = getDb().prepare("SELECT id FROM users WHERE lower(email) = ? AND id <> ?").get(email, userId);
+      if (dup) throw new Error(`email "${email}" sudah dipakai akun lain`);
+    }
+    sets.push("email = ?");
+    args.push(email);
+  }
+  if (patch.passHash !== undefined) {
+    sets.push("pass_hash = ?");
+    args.push(patch.passHash);
+  }
+  if (!sets.length) return false;
+  args.push(userId);
+  return Number(getDb().prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).run(...args).changes) > 0;
+}
+
+/** Hapus akun beserta sesi, grant, dan saldo tercatat. Server miliknya dilepas. */
+export function dbDeleteUser(userId: number): { ok: boolean; released: number; reason?: string } {
+  const row = dbUserById(userId);
+  if (!row) return { ok: false, released: 0, reason: "akun tidak ada" };
+  const owners = Number((getDb().prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get() as { n: number }).n);
+  if (row.role === "owner" && owners <= 1) return { ok: false, released: 0, reason: "owner terakhir tidak bisa dihapus" };
+
+  const db = getDb();
+  const released = Number(
+    db.prepare("UPDATE wings_servers SET owner_id = NULL WHERE owner_id = ?").run(userId).changes,
+  );
+  db.prepare("DELETE FROM grants WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+  return { ok: true, released };
+}
+
 export type GrantRow = { user_id: number; server_id: string; role: "operator" | "viewer" };
 
 export function dbListGrants(userId: number): GrantRow[] {

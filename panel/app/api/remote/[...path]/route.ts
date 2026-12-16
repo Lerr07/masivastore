@@ -30,6 +30,7 @@ import {
   type NodeRow,
 } from "@/lib/wings-db";
 import { buildInstallScript, buildProcessConfiguration, buildSettings, type WingsServer } from "@/lib/wings";
+import { authenticateSftp } from "@/lib/sftp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -158,20 +159,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path?: str
   }
 
   // POST /sftp/auth — Wings memvalidasi kredensial SFTP ke panel.
-  // ponytail: tanpa tabel user SFTP terpisah, terima password = token panel
-  // milik pemilik server. Tambah kredensial per-server kalau perlu.
+  // Username `<user>.<uuid8>`; password = password akun panel (lihat lib/sftp.ts).
   if (path.length === 2 && path[0] === "sftp" && path[1] === "auth") {
     const username = String(body.username ?? "");
-    const uuid = username.split(".").slice(-1)[0];
-    const srv = ownNode(dbFindWingsServer(uuid), n);
-    if (!srv) {
-      return NextResponse.json({ errors: [{ code: "AuthenticationFailed", status: "401", detail: "Kredensial SFTP tidak valid." }] }, { status: 401 });
+    const password = String(body.password ?? "");
+    const auth = authenticateSftp(username, password);
+    if (!auth.ok) {
+      // Wings menerjemahkan 4xx di sini jadi "kredensial salah" di klien SFTP.
+      audit("wings.sftp.auth", null, "gagal", { username, ip: body.ip, detail: auth.detail });
+      return NextResponse.json(
+        { errors: [{ code: "AuthenticationFailed", status: "401", detail: auth.detail }] },
+        { status: 401 },
+      );
     }
-    return NextResponse.json({
-      server: srv.uuid,
-      user: username,
-      permissions: ["*"],
-    });
+    return NextResponse.json({ server: auth.server, user: auth.user, permissions: auth.permissions });
   }
 
   // POST /backups/{uuid} — Wings melaporkan status backup lokal.
