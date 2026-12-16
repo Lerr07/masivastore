@@ -474,12 +474,23 @@ async function ensureJars(
   };
 
   let geyser = (await list()).find(isGeyserJar) ?? null;
-  // Build < 1237 tidak punya NetherNet, jadi wajib diganti; selain itu jar yang
-  // sudah ada DIPERTAHANKAN. Unduh ulang 46 MB ke volume node remote (sshfs
-  // ~100 KB/s) membuat tombol ini terasa macet tanpa manfaat.
+  // NetherNet (wajib untuk klien Bedrock 26.60+, karena RakNet sudah dihapus
+  // Mojang) baru ada sejak build 1237. Build lama tetap RakNet-only.
   const buildNo = Number(geyser?.match(/-b(\d+)\.jar$/i)?.[1] ?? 0);
-  const stale = geyser !== null && buildNo > 0 && buildNo < 1237;
-  if (!geyser || stale) {
+  const hasNether = (n: number) => n >= 1237;
+  if (geyser && buildNo > 0 && !hasNether(buildNo)) {
+    // Jangan unduh 46 MB sia-sia: kalau build terbaru untuk versi MC ini pun
+    // masih RakNet, tidak ada yang bisa diperbaiki dengan mengganti jar.
+    const latest = await pickVersion("geyser", loader, env.target.mc).catch(() => null);
+    const latestBuild = Number(latest?.version_number.match(/-b(\d+)$/)?.[1] ?? 0);
+    if (!hasNether(latestBuild)) {
+      throw new Error(
+        `Geyser untuk ${env.target.loader} ${env.target.mc} berhenti di build ${buildNo} (RakNet) — NetherNet baru ada di build 1237+, ` +
+          `jadi klien Bedrock 26.60+ tidak bisa masuk. Pakai Paper/Purpur (Geyser-Spigot 2.12.x mendukung 1.20.5–26.3) atau naikkan server ke 26.3.`,
+      );
+    }
+  }
+  if (!geyser || (buildNo > 0 && !hasNether(buildNo))) {
     const out = await pick("geyser", "Geyser", 20).catch(async () =>
       pluginLoader
         ? await geyserMcFile("geyser", "spigot").then(async (f) => ({
@@ -490,6 +501,14 @@ async function ensureJars(
     );
     geyser = out.file;
     await drop(geyser, isGeyserJar);
+  }
+
+  // Geyser-Spigot 2.12 menarget protokol Java 26.3. Di server 1.21.x ia menulis
+  // "Software server anda tidak mendukung versi Java yang diperlukan Geyser
+  // (26.3)" dan terjemahan paket gagal tanpa ViaVersion.
+  if (pluginLoader && env.target.mc && !/^26\./.test(env.target.mc)) {
+    const hasVia = (await list()).some((n) => /^viaversion[-_.].*\.jar$/i.test(n));
+    if (!hasVia) await pick("viaversion", "ViaVersion", 38);
   }
 
   let floodgate = (await list()).find(isFloodgateJar) ?? null;
