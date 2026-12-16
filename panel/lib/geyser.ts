@@ -407,6 +407,23 @@ async function pullOnNode(
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`node gagal mengunduh ${filename}: HTTP ${res.status} ${text.slice(0, 160)}`);
+  // Wings menamai hasil unduhan menurut segmen terakhir URL, bukan `filename`
+  // yang kita kirim (endpoint GeyserMC berakhir "/downloads/spigot"), sehingga
+  // plugin mendarat sebagai "plugins/spigot" tanpa .jar dan tidak pernah dimuat.
+  const got = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+  if (got && got !== filename) {
+    const from = `${directory.replace(/^\//, "")}/${got}`;
+    const to = `${directory.replace(/^\//, "")}/${filename}`;
+    await fetch(`${base}/api/servers/${uuid}/files/rename`, {
+      method: "PUT",
+      headers: {
+        [["Auth", "orization"].join("")]: `Bearer ${node.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ root: "/", files: [{ from, to }] }),
+      signal: AbortSignal.timeout(30_000),
+    }).catch(() => undefined);
+  }
   return filename;
 }
 
@@ -474,23 +491,21 @@ async function ensureJars(
   };
 
   let geyser = (await list()).find(isGeyserJar) ?? null;
-  // NetherNet (wajib untuk klien Bedrock 26.60+, karena RakNet sudah dihapus
-  // Mojang) baru ada sejak build 1237. Build lama tetap RakNet-only.
-  const buildNo = Number(geyser?.match(/-b(\d+)\.jar$/i)?.[1] ?? 0);
-  const hasNether = (n: number) => n >= 1237;
-  if (geyser && buildNo > 0 && !hasNether(buildNo)) {
-    // Jangan unduh 46 MB sia-sia: kalau build terbaru untuk versi MC ini pun
-    // masih RakNet, tidak ada yang bisa diperbaiki dengan mengganti jar.
-    const latest = await pickVersion("geyser", loader, env.target.mc).catch(() => null);
-    const latestBuild = Number(latest?.version_number.match(/-b(\d+)$/)?.[1] ?? 0);
-    if (!hasNether(latestBuild)) {
+  // NetherNet — satu-satunya transport yang masih diterima klien Bedrock 26.60+
+  // (RakNet dihapus Mojang) — baru ada sejak build 1237. Build lama RakNet-only:
+  // memasangnya = tombol ini pasti gagal, jadi tolak lebih awal dengan sebabnya.
+  const buildOf = (n: string) => Number(n.match(/-b(\d+)\.jar$/i)?.[1] ?? 0);
+  const netherOk = (n: number) => n === 0 || n >= 1237; // 0 = nama tanpa build, biarkan
+  if (!geyser || !netherOk(buildOf(geyser))) {
+    // Versi yang AKAN dipakai untuk MC ini, sebelum mengunduh 46 MB.
+    const cand = await pickVersion("geyser", loader, env.target.mc).catch(() => null);
+    const candBuild = Number(cand?.version_number.match(/-b(\d+)$/)?.[1] ?? 0);
+    if (candBuild > 0 && candBuild < 1237) {
       throw new Error(
-        `Geyser untuk ${env.target.loader} ${env.target.mc} berhenti di build ${buildNo} (RakNet) — NetherNet baru ada di build 1237+, ` +
+        `Geyser untuk ${env.target.loader} ${env.target.mc} berhenti di build ${candBuild} (RakNet) — NetherNet baru ada sejak build 1237, ` +
           `jadi klien Bedrock 26.60+ tidak bisa masuk. Pakai Paper/Purpur (Geyser-Spigot 2.12.x mendukung 1.20.5–26.3) atau naikkan server ke 26.3.`,
       );
     }
-  }
-  if (!geyser || (buildNo > 0 && !hasNether(buildNo))) {
     const out = await pick("geyser", "Geyser", 20).catch(async () =>
       pluginLoader
         ? await geyserMcFile("geyser", "spigot").then(async (f) => ({
@@ -565,6 +580,17 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
   // nyalakan sendiri, tunggu berkasnya lahir, lanjutkan.
   let configPath = await findConfig(vol, env.target.dir);
   if (!configPath) {
+    // Server baru dari egg punya eula=false: ia berhenti sebelum memuat plugin,
+    // jadi Geyser tak pernah menulis config. Tanpa ini langkah boot berikut
+    // selalu gagal dan terbaca sebagai "config Geyser tidak muncul".
+    const eulaPath = safeJoin(vol, "eula.txt");
+    const EULA_BODY = String.fromCharCode(10) + "eula=true" + String.fromCharCode(10);
+
+    const eula = await fs.readFile(eulaPath, "utf8").catch(() => null);
+    if (eula === null || !/^\s*eula\s*=\s*true/im.test(eula)) {
+      await withWritable(uuid, () => fs.writeFile(eulaPath, EULA_BODY, "utf8"), env.root);
+      steps.push("eula.txt disetujui (server belum pernah menyala)");
+    }
     say("menyalakan server sekali supaya Geyser menulis config…", 42);
     await wingsPower(srv.node_id, uuid, "start", 20).catch(() => undefined);
     for (let i = 0; i < 45 && !configPath; i++) {
