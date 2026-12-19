@@ -140,7 +140,19 @@ export function ServerDetail({ uuid }: { uuid: string }) {
     } catch {
       saved = null;
     }
-    setNavOpen(saved === null ? window.innerWidth >= 1280 : saved === "1");
+    // Laci tidak pernah auto-terbuka di ponsel: preferensi "terbuka" dari
+    // desktop akan menutupi halaman setiap kali dimuat di layar sempit.
+    setNavOpen(saved === null ? window.innerWidth >= 1280 : saved === "1" && window.innerWidth > 860);
+  }, []);
+
+  // Esc menutup laci ponsel. Kunci gulir halaman dikerjakan CSS
+  // (html:has(.sd:not(.rail))), jadi tidak ada state JS yang bisa tertinggal.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && window.matchMedia("(max-width: 860px)").matches) setNavOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   const toggleNav = () =>
@@ -357,6 +369,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
         </nav>
       </aside>
 
+      <div className="sd-scrim" aria-hidden="true" onClick={() => setNavOpen(false)} />
       <div className="sd-main" id="sd-panel" role="tabpanel" aria-labelledby={`sd-tab-${tab}`}>
       <div className="ph">
         <button

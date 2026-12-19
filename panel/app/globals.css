@@ -1390,18 +1390,36 @@ button.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
 .sd-item-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd.rail .sd-item { justify-content: center; padding: 7px 0; }
 .sd-mob { display: none; }
+.sd-scrim { display: none; }
 
 @media (max-width: 860px) {
   .sd, .sd.rail { display: block; }
-  /* Laci: keluar dari grid, masuk dari kiri di atas konten. */
+  /* Laci: keluar dari grid, masuk dari kiri di atas konten.
+     height 100dvh WAJIB: dengan top:0;bottom:0;height:auto Chrome memakai tinggi
+     konten (686 px di layar 667 px) sehingga laci tidak pernah overflow dan
+     tidak bisa di-scroll — item terbawah terpotong dan gulirannya jatuh ke
+     halaman di belakangnya. dvh juga ikut menyusut saat bar URL ponsel muncul. */
   .sd-nav {
-    position: fixed; z-index: 60; inset: 0 auto 0 0; width: 236px; max-height: none;
+    position: fixed; z-index: 60; inset: 0 auto 0 0; width: 236px;
+    height: 100dvh; max-height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     border-radius: 0; border: 0; border-right: 1px solid var(--line);
-    padding: 14px 8px; box-shadow: var(--shadow);
+    padding: 14px 8px max(14px, env(safe-area-inset-bottom)); box-shadow: var(--shadow);
     transform: translateX(-100%); transition: transform 0.18s ease-out;
   }
   .sd:not(.rail) .sd-nav { transform: none; }
   .sd:not(.rail) .sd-main { pointer-events: none; }
+  /* Tirai: ketuk di luar laci = tutup. Juga menyerap sentuhan agar tidak
+     menggulir halaman di belakang laci. */
+  .sd-scrim {
+    display: block; position: fixed; inset: 0; z-index: 55; background: rgba(8, 12, 18, 0.42);
+    opacity: 0; pointer-events: none; transition: opacity 0.18s ease-out;
+    touch-action: none;
+  }
+  .sd:not(.rail) .sd-scrim { opacity: 1; pointer-events: auto; }
+  /* Laci terbuka = halaman di belakangnya beku. CSS, bukan JS: ikut lebar
+     layar saat rotasi/resize tanpa listener yang bisa lupa melepas. */
+  html:has(.sd:not(.rail)), html:has(.sd:not(.rail)) body { overflow: hidden; }
   .sd-mob {
     display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
