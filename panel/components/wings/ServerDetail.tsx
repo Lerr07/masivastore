@@ -19,6 +19,10 @@ import { PlayersPanel } from "./PlayersPanel";
 import { SftpPanel } from "./SftpPanel";
 import { NetworkPanel } from "./NetworkPanel";
 import { GeyserPanel } from "./GeyserPanel";
+import { DatabasePanel } from "./DatabasePanel";
+import { ApiPanel } from "./ApiPanel";
+import { ProvisionBar } from "./ProvisionBar";
+import { Icon } from "@/components/shell/Icon";
 
 type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
 type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
@@ -52,9 +56,21 @@ type Srv = {
   version_key?: string;
 };
 
-const TABS = ["Konsol", "Pemain", "Files", "SFTP", "Jaringan", "Bedrock", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
-type Tab = (typeof TABS)[number];
+// Menu server = sidebar (bukan strip tab mendatar): 15 tujuan tidak muat di
+// satu baris, dan yang terpotong selalu yang paling kanan. Dikelompokkan per
+// tugas supaya mata menemukan "Files" tanpa membaca semua label.
+const NAV: Array<{ group: string; items: Array<{ id: Tab; icon: string; label?: string }> }> = [
+  { group: "", items: [{ id: "Konsol", icon: "console" }, { id: "Pemain", icon: "players" }] },
+  { group: "Berkas", items: [{ id: "Files", icon: "files" }, { id: "SFTP", icon: "sftp" }, { id: "Backup", icon: "backups" }, { id: "Mods", icon: "mods" }] },
+  { group: "Jaringan", items: [{ id: "Jaringan", icon: "network" }, { id: "Bedrock", icon: "bedrock" }] },
+  { group: "Data", items: [{ id: "Database", icon: "database" }, { id: "API", icon: "api" }] },
+  { group: "Kelola", items: [{ id: "Versi", icon: "version" }, { id: "Startup", icon: "startup" }, { id: "Jadwal", icon: "schedule" }, { id: "Users", icon: "user" }, { id: "Setting", icon: "settings" }, { id: "Activity", icon: "activity" }] },
+  { group: "", items: [{ id: "Bahaya", icon: "danger" }] },
+];
+const TABS = NAV.flatMap((g) => g.items.map((i) => i.id));
+type Tab = "Konsol" | "Pemain" | "Files" | "SFTP" | "Jaringan" | "Bedrock" | "Backup" | "Jadwal" | "Users" | "Mods" | "Versi" | "Startup" | "Setting" | "Activity" | "Database" | "API" | "Bahaya";
 const ADMIN_TABS: ReadonlySet<string> = new Set(["Bahaya"]);
+const NAV_KEY = "mc-server-nav";
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -66,7 +82,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export function ServerDetail({ uuid }: { uuid: string }) {
   const router = useRouter();
   const { show } = useToast();
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Konsol");
+  const [tab, setTab] = useState<Tab>("Konsol");
+  // Sidebar terbuka di layar lebar, rail ikon di layar sedang, tertutup di ponsel.
+  const [navOpen, setNavOpen] = useState(true);
   const [srv, setSrv] = useState<Srv | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +131,28 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Preferensi sidebar bertahan antar-kunjungan; layar sempit mulai dari rail.
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(NAV_KEY);
+    } catch {
+      saved = null;
+    }
+    setNavOpen(saved === null ? window.innerWidth >= 1280 : saved === "1");
+  }, []);
+
+  const toggleNav = () =>
+    setNavOpen((v) => {
+      const n = !v;
+      try {
+        localStorage.setItem(NAV_KEY, n ? "1" : "0");
+      } catch {
+        /* penyimpanan diblokir — status tetap hidup di sesi ini */
+      }
+      return n;
+    });
 
   // Daftar node hanya untuk owner (endpoint-nya menolak non-owner).
   useEffect(() => {
@@ -262,13 +302,73 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   // kecuali kunci versi (itu milik tab Versi).
   const canManage = srv.can_manage;
   const vKey = srv.version_key ?? "MINECRAFT_VERSION";
-  const tabs = TABS.filter(
-    (t) => (srv.kind !== null || t !== "Mods") && (srv.can_manage || !ADMIN_TABS.has(t)),
-  );
+  const nav = NAV.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => (srv.kind !== null || i.id !== "Mods") && (srv.can_manage || !ADMIN_TABS.has(i.id))),
+  })).filter((g) => g.items.length > 0);
+  const labelOf = (id: Tab) => (id === "Mods" ? (srv.kind === "plugin" ? "Plugins" : "Mods") : id);
 
   return (
-    <>
+    <div className={`sd${navOpen ? "" : " rail"}`}>
+      <aside className="sd-nav" aria-label="Navigasi server">
+        <div className="sd-nav-top">
+          <button
+            type="button"
+            className="sd-burger"
+            aria-expanded={navOpen}
+            aria-controls="sd-nav-list"
+            title={navOpen ? "Tutup navigasi" : "Buka navigasi"}
+            onClick={toggleNav}
+          >
+            <Icon name="menu" />
+            <span className="sr-only">{navOpen ? "Tutup navigasi server" : "Buka navigasi server"}</span>
+          </button>
+          <span className="sd-nav-title">{navOpen ? "Menu" : ""}</span>
+        </div>
+        <nav id="sd-nav-list" className="sd-nav-list" role="tablist" aria-orientation="vertical" aria-label="Menu server">
+          {nav.map((g, gi) => (
+            <div className="sd-nav-group" key={g.group || `g${gi}`}>
+              {g.group && navOpen ? <span className="sd-nav-lbl">{g.group}</span> : g.group ? <span className="sd-nav-sep" aria-hidden="true" /> : null}
+              {g.items.map((it) => (
+                <button
+                  key={it.id}
+                  type="button"
+                  role="tab"
+                  id={`sd-tab-${it.id}`}
+                  aria-selected={tab === it.id}
+                  aria-controls="sd-panel"
+                  className={`sd-item${tab === it.id ? " on" : ""}`}
+                  title={navOpen ? undefined : labelOf(it.id)}
+                  onClick={() => {
+                    setTab(it.id);
+                    // Di ponsel sidebar = laci di atas konten; pilih tujuan lalu tutup.
+                    if (window.innerWidth <= 860) setNavOpen(false);
+                  }}
+                >
+                  <span className="ico">
+                    <Icon name={it.icon} />
+                  </span>
+                  {navOpen ? <span className="sd-item-l">{labelOf(it.id)}</span> : null}
+                  {!navOpen ? <span className="sr-only">{labelOf(it.id)}</span> : null}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
+
+      <div className="sd-main" id="sd-panel" role="tabpanel" aria-labelledby={`sd-tab-${tab}`}>
       <div className="ph">
+        <button
+          type="button"
+          className="sd-mob"
+          aria-expanded={navOpen}
+          aria-controls="sd-nav-list"
+          onClick={toggleNav}
+        >
+          <Icon name="menu" />
+          <span className="sr-only">Menu server</span>
+        </button>
         <div>
           <p className="mut" style={{ margin: 0 }}>
             <Link href="/servers">Servers</Link> / {srv.name}
@@ -295,20 +395,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
         </div>
       </div>
 
-      <div className="tabs" role="tablist" style={{ marginBottom: 12 }}>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            className={tab === t ? "on" : ""}
-            onClick={() => setTab(t)}
-          >
-            {t === "Mods" ? (srv.kind === "plugin" ? "Plugins" : "Mods") : t}
-          </button>
-        ))}
-      </div>
+      <ProvisionBar uuid={uuid} name={srv.name} canWrite={canShare} onRunning={() => void load()} />
 
       {tab === "Konsol" ? (
         <WingsConsole
@@ -324,6 +411,8 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       {tab === "SFTP" ? <SftpPanel uuid={uuid} /> : null}
       {tab === "Jaringan" ? <NetworkPanel uuid={uuid} address={srv.address} /> : null}
       {tab === "Bedrock" ? <GeyserPanel uuid={uuid} /> : null}
+      {tab === "Database" ? <DatabasePanel uuid={uuid} /> : null}
+      {tab === "API" ? <ApiPanel uuid={uuid} /> : null}
       {tab === "Backup" ? (
         <div className="panel">
           <BackupPanel uuid={uuid} canRestore={srv.can_manage} />
@@ -570,6 +659,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
         </div>
         </>
       ) : null}
-    </>
+      </div>
+    </div>
   );
 }

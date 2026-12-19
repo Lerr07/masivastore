@@ -11,7 +11,7 @@ import { useConfirmDialog, usePromptDialog } from "@/components/ui/ConfirmDialog
 type Plan = { id: string; name: string; ram_mb: number; cpu_pct: number; storage_gb: number; slots: number; price_idr: number; best: string; active: number };
 type Sub = { server_uuid: string; server_name?: string; user_id?: number; plan_id: string | null; price_idr: number; period_end: string | null; status: string; grace_end: string | null };
 type Topup = { id: number; user_id: number; username?: string; amount: number; note?: string | null; status: string; created_at: string };
-type Order = { id: number; user_id: number; username?: string; plan: string; server_name: string; loader: string; mc_version: string; status: string; error: string | null; created_at: string };
+type Order = { id: number; user_id: number; username?: string; plan: string; server_name: string; loader: string; mc_version: string; status: string; error: string | null; geyser?: number | boolean; created_at: string };
 type Ledger = { delta: number; balance_after: number; ref: string | null; created_at: string };
 type UserRow = { id: number; username: string; name: string; role: string; balance: number };
 type Me = { balance: number; ledger: Ledger[]; subscriptions: Sub[]; topups: Topup[]; orders: Order[]; plans: Plan[]; role: string };
@@ -107,6 +107,7 @@ export default function BillingPanel() {
   const [srvName, setSrvName] = useState("");
   const [loader, setLoader] = useState("paper");
   const [mcver, setMcver] = useState("");
+  const [bedrock, setBedrock] = useState(false);
   const [versions, setVersions] = useState<string[]>([]);
   const [tab, setTab] = useState<TabKey>("langganan");
   // Node tujuan per pesanan (admin memilih sebelum menyetujui). Kosong = node default.
@@ -370,9 +371,20 @@ export default function BillingPanel() {
                 ))}
               </select>
             </label>
+            {loader !== "bedrock" ? (
+              <label className="srv-geyser">
+                <input type="checkbox" checked={bedrock} onChange={(e) => setBedrock(e.target.checked)} />
+                <span>
+                  <b>Bedrock — Geyser + Floodgate</b>
+                  <span className="hint" style={{ display: "block", margin: 0 }}>
+                    Server Java bisa dimainkan dari Minecraft Bedrock. Panel menulis config.yml Geyser otomatis sebelum boot pertama.
+                  </span>
+                </span>
+              </label>
+            ) : null}
             <div className="btns">
               <button className="btn p" disabled={busy || !plan || srvName.trim().length < 3}
-                onClick={() => act(() => jpost("/api/billing/orders", { plan, name: srvName, loader, mc_version: mcver }), "Pesanan dikirim — menunggu persetujuan admin").then(() => setSrvName(""))}>
+                onClick={() => act(() => jpost("/api/billing/orders", { plan, name: srvName, loader, mc_version: mcver, geyser: bedrock }), "Pesanan dikirim — menunggu persetujuan admin").then(() => { setSrvName(""); setBedrock(false); })}>
                 Pesan paket
               </button>
               <span className="mut">
@@ -508,6 +520,7 @@ export default function BillingPanel() {
               <div key={`o${o.id}`} className="row">
                 <div>
                   <b>{o.server_name}</b> · paket {planName(o.plan)} · {loaderLabel(o.loader)} {o.mc_version}
+                  {o.geyser ? <span className="chip p" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 11 }}>+geyser</span> : null}
                   <div className="mut">{o.username ?? `#${o.user_id}`} · {tgl(o.created_at)}</div>
                 </div>
                 <div className="btns">

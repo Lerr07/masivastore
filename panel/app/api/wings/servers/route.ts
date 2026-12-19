@@ -7,8 +7,9 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/db";
 import { dbGetEgg, dbGetNode, dbListNodes, dbUsedPublicPorts, serverAddress, dbInsertWingsServer, dbListWingsServers, dbFindWingsServer, dbDeleteWingsServer } from "@/lib/wings-db";
 import { canAccess, canWrite, isOwner } from "@/lib/access";
-import { renderStartup } from "@/lib/wings";
+import { loaderOf, softwareOf } from "@/lib/mcKind";
 import { isSuspended } from "@/lib/billing";
+import { startProvision } from "@/lib/provision";
 import {
   wingsCreateServer,
   wingsDeleteServer,
@@ -51,6 +52,9 @@ export async function GET() {
         public_port: srv.public_port ?? null,
         state,
         install_status: srv.status,
+        provision_status: srv.provision_status,
+        provision_error: srv.provision_error,
+        geyser: srv.geyser,
         domain: srv.domain,
         hostname: serverAddress(srv).hostname,
         owner_id: srv.owner_id,
@@ -83,6 +87,7 @@ export async function POST(req: NextRequest) {
     start?: boolean;
     skip_install?: boolean;
     owner_id?: number | null;
+    geyser?: boolean;
   };
 
   if (!body.egg_id || !body.name) return NextResponse.json({ error: "egg_id dan name wajib" }, { status: 400 });
@@ -116,6 +121,9 @@ export async function POST(req: NextRequest) {
     if (dbUsedPublicPorts(undefined, nodeId).includes(pp)) return NextResponse.json({ error: `port publik ${pp} sudah dipakai server lain di node ini` }, { status: 400 });
   }
 
+  // Bedrock/HP (Geyser) hanya untuk server Java yang bisa memuat plugin/mod.
+  const geyser = Boolean(body.geyser) && loaderOf(`${egg.name} ${image}`) !== null && softwareOf(`${egg.name} ${image}`) !== "bedrock";
+
   let uuid: string;
   try {
     uuid = dbInsertWingsServer({
@@ -133,6 +141,7 @@ export async function POST(req: NextRequest) {
       owner_id: body.owner_id ?? null,
       env: body.env ?? {},
       skip_install: Boolean(body.skip_install),
+      geyser,
     });
   } catch (e) {
     // dbInsertWingsServer menghitung port/subdomain sendiri; rentang penuh
@@ -145,11 +154,14 @@ export async function POST(req: NextRequest) {
   try {
     await wingsCreateServer(nodeId, uuid, Boolean(body.start));
     await wingsSyncServer(nodeId, uuid).catch(() => undefined);
-    audit("wings.server.create", uuid, "ok", { name: body.name, egg: egg.name });
+    audit("wings.server.create", uuid, "ok", { name: body.name, egg: egg.name, geyser });
+    // Alur provisioning yang terlihat klien: installing → (installing-geyser) →
+    // configuring → starting (pop-up EULA) → running.
+    startProvision(uuid, { geyser });
     // Kembalikan alokasi hasil hitung node supaya UI bisa menampilkan langsung.
     const made = dbFindWingsServer(uuid);
     return NextResponse.json(
-      { uuid, allocation_port: made?.allocation_port, public_port: made?.public_port, domain: made?.domain, node_id: made?.node_id },
+      { uuid, allocation_port: made?.allocation_port, public_port: made?.public_port, domain: made?.domain, node_id: made?.node_id, geyser },
       { status: 201 },
     );
   } catch (e) {

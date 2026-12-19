@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
     loader?: string;
     mc_version?: string;
     note?: string;
+    geyser?: boolean;
   };
   const name = body.name?.trim();
   if (!name || name.length < 3 || name.length > 40) return NextResponse.json({ error: "nama server 3–40 karakter" }, { status: 400 });
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
   if (!["paper", "vanilla", "bedrock", "fabric", "purpur", "forge"].includes(loader)) {
     return NextResponse.json({ error: "jenis server tidak dikenal" }, { status: 400 });
   }
-  const id = createOrder(me.uid, plan.id, name, loader, (body.mc_version ?? "").trim(), body.note?.trim() || null);
+  const geyser = Boolean(body.geyser) && loader !== "bedrock";
+  const id = createOrder(me.uid, plan.id, name, loader, (body.mc_version ?? "").trim(), body.note?.trim() || null, geyser);
   return NextResponse.json({ id }, { status: 201 });
 }

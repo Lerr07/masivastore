@@ -546,8 +546,72 @@ function logMatch(lines: string[], needle: RegExp): string | null {
   return null;
 }
 
-export async function applyGeyser(uuid: string, onProgress: Progress = () => undefined): Promise<ApplyResult> {
-  const say = onProgress;
+// ---------- config default dari template bawaan ----------
+
+/**
+ * Config.yml Geyser ditulis panel sendiri dari template yang sudah terbukti
+ * jalan di produksi (lib/geyser-defaults). Dulu flow ini menyalakan server
+ * sekali dan menunggu Geyser menulis config-nya — yang gagal setiap kali
+ * server belum bisa boot (EULA, mod bentrok, OOM), lalu klien harus menyalin
+ * config.yml manual. Sekarang config selalu ada sebelum boot pertama.
+ */
+const CONFIG_REL: Record<string, string> = {
+  fabric: "config/Geyser-Fabric/config.yml",
+  neoforge: "config/Geyser-NeoForge/config.yml",
+  paper: "plugins/Geyser-Spigot/config.yml",
+  purpur: "plugins/Geyser-Spigot/config.yml",
+  spigot: "plugins/Geyser-Spigot/config.yml",
+  bukkit: "plugins/Geyser-Spigot/config.yml",
+  velocity: "plugins/Geyser-Velocity/config.yml",
+  bungeecord: "plugins/Geyser-BungeeCord/config.yml",
+};
+
+const isModLoader = (loader: string) => loader === "fabric" || loader === "neoforge";
+
+export async function writeDefaultConfig(
+  uuid: string,
+  loader: string,
+  dir: "mods" | "plugins",
+  vol: string,
+  root: string,
+): Promise<string> {
+  const rel = CONFIG_REL[loader] ?? (dir === "mods" ? "config/Geyser-Fabric/config.yml" : "plugins/Geyser-Spigot/config.yml");
+  const tplFile = isModLoader(loader) ? "geyser-fabric.yml" : "geyser-spigot.yml";
+  const src = await fs.readFile(path.join(process.cwd(), "lib", "geyser-defaults", tplFile), "utf8").catch((e) => {
+    throw new Error(`template config Geyser hilang (${tplFile}): ${(e as Error).message}`);
+  });
+  const dest = safeJoin(vol, rel);
+  await withWritable(
+    uuid,
+    async () => {
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, src, "utf8");
+    },
+    root,
+  );
+  return dest;
+}
+
+export type ConfigureResult = {
+  srv: WingsServer;
+  env: GeyserEnv & { target: Target };
+  vol: string;
+  jars: { geyserJar: string; floodgateJar: string | null };
+  port: number;
+  publicPort: number | null;
+  cands: Candidate[];
+  chosen: Candidate;
+  advertise: string;
+  configPath: string;
+  steps: string[];
+};
+
+/**
+ * Pasang jar + port + config.yml Geyser, tanpa menyalakan server. Dipakai dua
+ * jalur: provisioning server baru (sebelum EULA/start) dan tombol "Aktifkan"
+ * untuk server yang sudah ada (applyGeyser menambahkan restart + verifikasi).
+ */
+export async function configureGeyser(uuid: string, say: Progress = () => undefined): Promise<ConfigureResult> {
   const srv = dbFindWingsServer(uuid);
   if (!srv) throw new Error("server tidak ada");
   const s0 = await geyserEnv(srv);
@@ -572,45 +636,15 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
 
   const cands = candidatesFor(srv, env.nodeId, port, publicPort);
   if (!cands.length) throw new Error("alamat publik node belum diisi — isi \"Host publik\" di halaman Node (mis. IP gateway atau domain)");
-  say("menyiapkan config Geyser…", 45);
+  say("menulis config Geyser…", 45);
 
-  // Geyser baru menulis config.yml setelah boot pertama yang BERHASIL. Dulu di
-  // sini flow berhenti dengan "nyalakan server sekali lalu klik lagi" — dan
-  // server itu justru tidak bisa boot karena Geyser belum terpasang. Jadi
-  // nyalakan sendiri, tunggu berkasnya lahir, lanjutkan.
+  // Config yang sudah ada (server lama) dipertahankan; yang belum punya config
+  // mendapat template bawaan — tidak perlu boot sekali untuk melahirkannya.
   let configPath = await findConfig(vol, env.target.dir);
+  let fromTemplate = false;
   if (!configPath) {
-    // Server baru dari egg punya eula=false: ia berhenti sebelum memuat plugin,
-    // jadi Geyser tak pernah menulis config. Tanpa ini langkah boot berikut
-    // selalu gagal dan terbaca sebagai "config Geyser tidak muncul".
-    const eulaPath = safeJoin(vol, "eula.txt");
-    const EULA_BODY = String.fromCharCode(10) + "eula=true" + String.fromCharCode(10);
-
-    const eula = await fs.readFile(eulaPath, "utf8").catch(() => null);
-    if (eula === null || !/^\s*eula\s*=\s*true/im.test(eula)) {
-      await withWritable(uuid, () => fs.writeFile(eulaPath, EULA_BODY, "utf8"), env.root);
-      steps.push("eula.txt disetujui (server belum pernah menyala)");
-    }
-    say("menyalakan server sekali supaya Geyser menulis config…", 42);
-    await wingsPower(srv.node_id, uuid, "start", 20).catch(() => undefined);
-    for (let i = 0; i < 45 && !configPath; i++) {
-      await sleep(2000);
-      configPath = await findConfig(vol, env.target.dir);
-    }
-    if (!configPath) {
-      const logs = (await wingsServerLogs(srv.node_id, uuid, 200).catch(() => ({ data: [] as string[] }))).data ?? [];
-      const bad = logMatch(logs, /Mod resolution failed|HARD_DEP|Incompatible mods|Failed to bind/i);
-      throw new Error(
-        "Geyser tidak menulis config.yml setelah server dinyalakan — cek tab Konsol" +
-          (bad ? ` · ${bad.slice(0, 240)}` : ""),
-      );
-    }
-    await wingsPower(srv.node_id, uuid, "stop", 20).catch(() => undefined);
-    for (let i = 0; i < 30; i++) {
-      await sleep(1000);
-      const st = await wingsServerState(srv.node_id, uuid).catch(() => null);
-      if (st?.state !== "running") break;
-    }
+    configPath = await writeDefaultConfig(uuid, env.target.loader, env.target.dir, vol, env.root);
+    fromTemplate = true;
   }
   const tpl = await fs.readFile(configPath, "utf8");
 
@@ -640,10 +674,18 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
       applied.push(`${keys.join(".")}=${value}`);
     }
   }
-  await withWritable(uuid, () => fs.writeFile(configPath, text, "utf8"), env.root);
-  steps.push(`config: ${applied.length} kunci (${path.relative(vol, configPath)})`);
+  await withWritable(uuid, () => fs.writeFile(configPath!, text, "utf8"), env.root);
+  steps.push(`config: ${applied.length} kunci (${path.relative(vol, configPath)}${fromTemplate ? ", template bawaan" : ""})`);
   say("menerapkan konfigurasi ke Wings…", 55);
   await wingsSyncServer(srv.node_id, uuid).catch(() => undefined);
+  return { srv, env, vol, jars, port, publicPort, cands, chosen, advertise, configPath, steps };
+}
+
+export async function applyGeyser(uuid: string, onProgress: Progress = () => undefined): Promise<ApplyResult> {
+  const say = onProgress;
+  const c = await configureGeyser(uuid, say);
+  const { srv, env, cands, port, jars, configPath } = c;
+  let chosen = c.chosen;
 
   // Restart + tunggu signaling benar-benar naik, lalu buktikan dari luar.
   say("restart server…", 65);
@@ -675,29 +717,29 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
   // Tunnel/NAT di depan server butuh beberapa detik untuk siap setelah server
   // restart (rathole mis. membuka ulang koneksi TCP). Satu percobaan terlalu
   // cepat: probe diulang beberapa kali sebelum kandidat dinyatakan gagal.
-  const tryCandidate = async (c: Candidate): Promise<Verify> => {
-    let last: Verify = { ok: false, url: `http://${c.host}:${c.port}/v1/join`, detail: "belum dicoba" };
+  const tryCandidate = async (c2: Candidate): Promise<Verify> => {
+    let last: Verify = { ok: false, url: `http://${c2.host}:${c2.port}/v1/join`, detail: "belum dicoba" };
     for (let i = 0; i < 4; i++) {
-      last = await verifySignaling(c);
+      last = await verifySignaling(c2);
       if (last.ok) return last;
       await sleep(4000);
     }
     return last;
   };
-  for (const c of [{ ...chosen }, ...cands.filter((x) => x.host !== chosen!.host)]) {
-    const v = await tryCandidate(c);
+  for (const c2 of [{ ...chosen }, ...cands.filter((x) => x.host !== chosen.host)]) {
+    const v = await tryCandidate(c2);
     probes.push(v);
     if (v.ok) {
       ok = v;
-      if (c.host !== chosen.host) {
+      if (c2.host !== chosen.host) {
         // Kandidat pertama tidak tembus; pakai yang terbukti hidup dan ulangi config.
-        const r = setYaml(await fs.readFile(configPath, "utf8"), ["bedrock", "signaling", "advertise-addresses"], `["${c.host}:${c.port}"]`);
+        const r = setYaml(await fs.readFile(configPath, "utf8"), ["bedrock", "signaling", "advertise-addresses"], `["${c2.host}:${c2.port}"]`);
         if (r.found) {
           await withWritable(uuid, () => fs.writeFile(configPath, r.text, "utf8"), env.root);
           await wingsSyncServer(srv.node_id, uuid).catch(() => undefined);
           await wingsPower(srv.node_id, uuid, "restart", 20).catch(() => undefined);
         }
-        chosen = c;
+        chosen = c2;
       }
       break;
     }
@@ -711,7 +753,7 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
         (bad ? ` Log: ${bad.slice(0, 180)}` : ""),
     );
   }
-  steps.push(`terverifikasi: ${ok.url} · ${ok.detail}`);
+  c.steps.push(`terverifikasi: ${ok.url} · ${ok.detail}`);
 
   audit("geyser.apply", uuid, "ok", { port, public: `${chosen.host}:${chosen.port}`, jar: jars.geyserJar });
   say("selesai", 100);
@@ -720,8 +762,8 @@ export async function applyGeyser(uuid: string, onProgress: Progress = () => und
     host: chosen.host,
     port: chosen.port,
     join: `${chosen.host}:${chosen.port}`,
-    advertise,
-    steps,
+    advertise: c.advertise,
+    steps: c.steps,
   };
 }
 

@@ -14,6 +14,8 @@ export function middleware(req: NextRequest) {
   if (pathname.startsWith("/api/remote/")) return NextResponse.next();
   // /api/cron/* = timer billing (auth header X-Billing-Token di route handler).
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
+  // /api/client/* = API klien (auth API key Bearer di route handler).
+  if (pathname.startsWith("/api/client/")) return NextResponse.next();
   if (req.cookies.get(COOKIE)?.value) return NextResponse.next();
 
   if (pathname.startsWith("/api/")) {

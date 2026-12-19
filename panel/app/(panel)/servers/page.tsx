@@ -19,6 +19,9 @@ type Row = {
   public_port: number | null;
   state: string | null;
   install_status: string | null;
+  provision_status: string | null;
+  provision_error: string | null;
+  geyser: number | boolean;
   owner_id: number | null;
   node_id: number | null;
   node: string;
@@ -68,6 +71,7 @@ export default function ServersPage() {
   const [nodes, setNodes] = useState<NodeRow[]>([]);
   const [locations, setLocations] = useState<LocRow[]>([]);
   const [locFilter, setLocFilter] = useState<"all" | number>("all");
+  const [geyser, setGeyser] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -124,6 +128,7 @@ export default function ServersPage() {
             egg_id: eggId,
             name: name.trim(),
             memory_mb: memory,
+            geyser,
             owner_id: ownerId === "" ? null : ownerId,
             node_id: nodeId === "" ? null : nodeId,
           }),
@@ -133,7 +138,8 @@ export default function ServersPage() {
       else {
         // Alokasi dihitung node: tampilkan hasilnya supaya admin tahu dapat apa.
         const alamat = r.domain ? `${r.domain} · port ${r.allocation_port}` : `port ${r.allocation_port}`;
-        show(`server dibuat — ${alamat}`);
+        show(geyser ? `server dibuat — ${alamat}, menyiapkan Geyser…` : `server dibuat — ${alamat}`);
+        setGeyser(false);
       }
       setName("");
       void load();
@@ -209,7 +215,12 @@ export default function ServersPage() {
                   <span>
                     {r.egg} · {r.memory_mb} MB · {r.allocation}
                     {r.public_port ? ` · publik :${r.public_port}` : ""}
-                    {r.install_status ? ` · ${r.install_status}` : ""}
+                    {r.provision_status && r.provision_status !== "running"
+                      ? ` · ${r.provision_status}`
+                      : r.install_status
+                        ? ` · ${r.install_status}`
+                        : ""}
+                    {r.geyser ? " · bedrock" : ""}
                     {r.hostname ? ` · ${r.hostname}` : ""}
                     {nodes.length > 1 ? ` · node ${r.node}` : ""}
                     {isAdmin && ownerName(r.owner_id) ? ` · pemilik: ${ownerName(r.owner_id)}` : ""}
@@ -312,6 +323,15 @@ export default function ServersPage() {
                       </option>
                     ))}
                 </select>
+              </label>
+              <label className="srv-geyser">
+                <input type="checkbox" checked={geyser} onChange={(e) => setGeyser(e.target.checked)} />
+                <span>
+                  <b>Bedrock (Geyser + Floodgate)</b>
+                  <span className="hint" style={{ display: "block", margin: 0 }}>
+                    Panel menulis config.yml Geyser sebelum boot pertama, lalu memasang plugin/mod-nya. Hanya untuk egg Java (Paper/Spigot/Fabric/…).
+                  </span>
+                </span>
               </label>
               <div>
                 <button type="button" className="p" disabled={creating} onClick={() => void create()}>

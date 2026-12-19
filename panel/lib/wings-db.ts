@@ -43,6 +43,9 @@ export function ensureWingsSchema(): void {
       suspended       INTEGER NOT NULL DEFAULT 0,
       install_status  TEXT,
       installed_at    TEXT,
+      provision_status TEXT,
+      provision_error  TEXT,
+      geyser           INTEGER NOT NULL DEFAULT 0,
       created_at      TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS node_ports (
@@ -126,6 +129,11 @@ export function ensureWingsSchema(): void {
   // node_id: mesin mana yang menjalankan server ini. NULL = node lokal (id 1),
   // supaya baris lama tetap jalan tanpa migrasi data.
   if (!cols.includes("node_id")) db.exec("ALTER TABLE wings_servers ADD COLUMN node_id INTEGER");
+  // Provisioning: installing → installing-geyser → configuring → starting → running.
+  // Dipisah dari install_status (itu milik webhook Wings untuk hasil install egg).
+  if (!cols.includes("provision_status")) db.exec("ALTER TABLE wings_servers ADD COLUMN provision_status TEXT");
+  if (!cols.includes("provision_error")) db.exec("ALTER TABLE wings_servers ADD COLUMN provision_error TEXT");
+  if (!cols.includes("geyser")) db.exec("ALTER TABLE wings_servers ADD COLUMN geyser INTEGER NOT NULL DEFAULT 0");
   // nodes.ssh_port: port SSH mesin node yang dipakai panel untuk sshfs volume
   // remote (mis. 2024 = tunnel node → VPS). NULL/kosong = node tanpa volume remote.
   const nodeCols = (db.prepare("PRAGMA table_info(nodes)").all() as Array<{ name: string }>).map((c) => c.name);
@@ -740,6 +748,9 @@ type WsRow = {
   install_status: string | null;
   installed_at: string | null;
   skip_install: number;
+  provision_status?: string | null;
+  provision_error?: string | null;
+  geyser?: number;
 };
 
 function rowToWingsServer(r: WsRow, egg: EggRecord): WingsServer {
@@ -767,6 +778,9 @@ function rowToWingsServer(r: WsRow, egg: EggRecord): WingsServer {
     status: r.install_status,
     installed_at: r.installed_at ?? null,
     skip_install: r.skip_install === 1,
+    provision_status: r.provision_status ?? null,
+    provision_error: r.provision_error ?? null,
+    geyser: r.geyser === 1,
   };
 }
 
@@ -821,6 +835,8 @@ export type NewWingsServer = {
   suspended?: boolean;
   /** true = lewati install script egg; dipakai migrasi data server lama. */
   skip_install?: boolean;
+  /** true = pasang Geyser + Floodgate (Bedrock/HP bisa masuk). */
+  geyser?: boolean;
 };
 
 export function dbInsertWingsServer(input: NewWingsServer): string {
@@ -860,8 +876,8 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
   const domain = input.domain?.trim().toLowerCase() || dbNextServerDomain(nodeId, input.name);
   getDb()
     .prepare(
-      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,node_id,public_port,domain,owner_id,extra_ports,env_json,suspended,skip_install,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO wings_servers(uuid,server_id,egg_id,name,description,image,startup,memory_mb,swap_mb,disk_mb,cpu_percent,io_weight,allocation_ip,allocation_port,node_id,public_port,domain,owner_id,extra_ports,env_json,suspended,skip_install,geyser,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .run(
       uuid,
@@ -886,6 +902,7 @@ export function dbInsertWingsServer(input: NewWingsServer): string {
       JSON.stringify(input.env ?? {}),
       input.suspended ? 1 : 0,
       input.skip_install ? 1 : 0,
+      input.geyser ? 1 : 0,
       now,
     );
   dbBindNodePort(nodeId, port, uuid);
@@ -900,6 +917,14 @@ export function dbSetInstallStatus(uuid: string, successful: boolean, reinstall:
   getDb()
     .prepare("UPDATE wings_servers SET install_status = ?, installed_at = ? WHERE uuid = ?")
     .run(status, new Date().toISOString(), uuid);
+}
+
+/** Tulis status provisioning; error dikosongkan bila status bukan failed. */
+export function dbSetProvision(uuid: string, status: string | null, error: string | null = null): void {
+  ensureWingsSchema();
+  getDb()
+    .prepare("UPDATE wings_servers SET provision_status = ?, provision_error = ? WHERE uuid = ?")
+    .run(status, status === "failed" ? (error ?? "gagal").slice(0, 600) : null, uuid);
 }
 
 export type WingsServerPatch = {
@@ -921,6 +946,9 @@ export type WingsServerPatch = {
   extra_ports?: number[];
   /** true = lewati install script egg pada start berikutnya (dipakai migrasi). */
   skip_install?: boolean;
+  provision_status?: string | null;
+  provision_error?: string | null;
+  geyser?: boolean;
 };
 
 /** Perbarui kolom server yang boleh diubah dari panel (halaman detail). */
@@ -946,6 +974,9 @@ export function dbUpdateWingsServer(uuid: string, patch: WingsServerPatch): bool
   if (patch.owner_id !== undefined) put("owner_id", patch.owner_id);
   if (patch.suspended !== undefined) put("suspended", patch.suspended ? 1 : 0);
   if (patch.skip_install !== undefined) put("skip_install", patch.skip_install ? 1 : 0);
+  if (patch.provision_status !== undefined) put("provision_status", patch.provision_status);
+  if (patch.provision_error !== undefined) put("provision_error", patch.provision_error);
+  if (patch.geyser !== undefined) put("geyser", patch.geyser ? 1 : 0);
   if (patch.env !== undefined) put("env_json", JSON.stringify(patch.env));
   if (patch.extra_ports !== undefined) put("extra_ports", JSON.stringify(patch.extra_ports));
   if (sets.length === 0) return false;

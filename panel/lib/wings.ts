@@ -89,6 +89,11 @@ export type WingsServer = {
   installed_at: string | null;
   /** true = lewati install script egg (dipakai saat migrasi data lama). */
   skip_install: boolean;
+  /** installing | installing-geyser | configuring | starting | running | failed | null */
+  provision_status: string | null;
+  provision_error: string | null;
+  /** true = server dipesan dengan Bedrock/HP (Geyser + Floodgate). */
+  geyser: boolean;
 };
 
 // ---------- helper ----------

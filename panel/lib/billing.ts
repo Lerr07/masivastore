@@ -27,6 +27,7 @@ import {
   dbUsedPublicPorts,
 } from "./wings-db";
 import { wingsCreateServer, wingsPower, wingsSyncServer } from "./wings-client";
+import { startProvision } from "./provision";
 
 export { dbBalance, dbCreateOrder, dbCreateTopup, dbGetOrder, dbGetTopup, dbListOrders, dbListTopups, dbSetOrder, dbSetTopup };
 
@@ -270,8 +271,16 @@ export function cancelTopup(
   return { ok: true };
 }
 
-export function createOrder(userId: number, plan: string, name: string, loader: string, mcVersion: string, note: string | null): number {
-  return dbCreateOrder({ userId, plan, serverName: name, loader, mcVersion, note });
+export function createOrder(
+  userId: number,
+  plan: string,
+  name: string,
+  loader: string,
+  mcVersion: string,
+  note: string | null,
+  geyser = false,
+): number {
+  return dbCreateOrder({ userId, plan, serverName: name, loader, mcVersion, note, geyser });
 }
 
 /** Egg yang cocok untuk loader pesanan (nama egg mengandung loader). */
@@ -308,6 +317,8 @@ export async function approveOrder(
   const charged = dbDeductBalance(order.user_id, plan.price_idr, `order#${id}:${order.server_name}`);
   if (!charged.ok) return { ok: false, error: "saldo klien tidak cukup — suruh top-up dulu" };
 
+  // Bedrock/HP hanya untuk server Java (Bedrock murni sudah menerima pemain Bedrock).
+  const withGeyser = Boolean(order.geyser) && order.loader !== "bedrock";
   let uuid: string;
   try {
     uuid = dbInsertWingsServer({
@@ -321,13 +332,14 @@ export async function approveOrder(
     node_id: targetNode,
     env: order.mc_version ? { MC_VERSION: order.mc_version } : {},
       skip_install: false,
+      geyser: withGeyser,
     });
   } catch (e) {
     dbAddBalance(order.user_id, plan.price_idr, `refund:order#${id}`);
     return { ok: false, error: (e as Error).message };
   }
   try {
-    await wingsCreateServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid, true);
+    await wingsCreateServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid, false);
     await wingsSyncServer(dbFindWingsServer(uuid)?.node_id ?? null, uuid).catch(() => undefined);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -338,7 +350,10 @@ export async function approveOrder(
   }
   createSub(uuid, order.user_id, plan);
   dbSetOrder(id, { status: "active", server_id: uuid, decided_at: nowIso(), decided_by: deciderId });
-  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id, node: targetNode });
+  // Server tidak langsung dinyalakan: provisioning berjalan bertahap dan berhenti
+  // di `starting` sampai klien menyetujui eula.txt lewat pop-up.
+  startProvision(uuid, { geyser: withGeyser });
+  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id, node: targetNode, geyser: withGeyser });
   return { ok: true, uuid };
 }
 

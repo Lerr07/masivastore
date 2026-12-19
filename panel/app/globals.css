@@ -1345,3 +1345,135 @@ button.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
   .tasks { left: 12px; right: 12px; width: auto; bottom: 76px; }
 }
 
+
+
+/* ---------- detail server: sidebar navigasi (hamburger) ----------
+   Dulu 15 tujuan tersebar di strip tab mendatar: di layar 1280 tab terakhir
+   terpotong dan tiap tab menggeser lebar strip. Sekarang satu sidebar yang
+   bisa dilipat jadi rail ikon (preferensi disimpan) dan jadi laci di ponsel. */
+.sd { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 18px; align-items: start; }
+.sd.rail { grid-template-columns: 56px minmax(0, 1fr); }
+.sd-main { min-width: 0; }
+.sd-nav {
+  position: sticky; top: 16px; align-self: start;
+  max-height: calc(100vh - 32px); overflow-y: auto; overflow-x: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+  padding: 8px 6px 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.sd-nav-top { display: flex; align-items: center; gap: 6px; padding: 0 2px 6px; min-height: 34px; }
+.sd-burger {
+  display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  background: transparent; border: 1px solid transparent; border-radius: var(--r-sm);
+  color: var(--ink-2); cursor: pointer; flex: 0 0 auto;
+}
+.sd-burger:hover { background: var(--panel-2); border-color: var(--line); color: var(--ink); }
+.sd-burger svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; }
+.sd-nav-title {
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--mut); white-space: nowrap;
+}
+.sd.rail .sd-burger { margin-inline: auto; }
+.sd-nav-list { display: flex; flex-direction: column; gap: 1px; }
+.sd-nav-group { display: flex; flex-direction: column; gap: 1px; }
+.sd-nav-lbl { font-size: 11.5px; font-weight: 500; color: var(--mut); padding: 9px 9px 3px; }
+.sd-nav-sep { height: 1px; background: var(--line); margin: 6px 6px; }
+.sd-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px;
+  text-align: left; background: transparent; border: 0; border-radius: var(--r-sm);
+  padding: 7px 9px; color: var(--ink-2); font-size: 13px; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.sd-item:hover { background: var(--panel-2); color: var(--ink); }
+.sd-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.sd-item .ico { width: 16px; height: 16px; flex: 0 0 16px; display: grid; place-items: center; }
+.sd-item .ico svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.sd-item-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd.rail .sd-item { justify-content: center; padding: 7px 0; }
+.sd-mob { display: none; }
+
+@media (max-width: 860px) {
+  .sd, .sd.rail { display: block; }
+  /* Laci: keluar dari grid, masuk dari kiri di atas konten. */
+  .sd-nav {
+    position: fixed; z-index: 60; inset: 0 auto 0 0; width: 236px; max-height: none;
+    border-radius: 0; border: 0; border-right: 1px solid var(--line);
+    padding: 14px 8px; box-shadow: var(--shadow);
+    transform: translateX(-100%); transition: transform 0.18s ease-out;
+  }
+  .sd:not(.rail) .sd-nav { transform: none; }
+  .sd:not(.rail) .sd-main { pointer-events: none; }
+  .sd-mob {
+    display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
+    color: var(--ink); cursor: pointer; flex: 0 0 auto; margin-right: 4px;
+  }
+  .sd-mob svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; }
+  .sd-mob + div { min-width: 0; }
+  .ph:has(.sd-mob) { flex-wrap: nowrap; align-items: flex-start; }
+  .ph:has(.sd-mob) .act { margin-left: 0; }
+  @media (prefers-reduced-motion: reduce) { .sd-nav { transition: none; } }
+}
+
+/* ---------- provisioning: installing → … → running ---------- */
+.prov {
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
+  padding: 12px 14px 12px; margin-bottom: 14px;
+}
+.prov.bad { border-color: var(--bad); background: var(--bad-soft); }
+.prov-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.prov-head .chip { font-family: var(--mono); font-size: 11.5px; text-transform: none; }
+.prov-phase { font-size: 12.5px; color: var(--ink-2); min-width: 0; overflow-wrap: anywhere; }
+.prov-pct { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.prov-head button { margin-left: auto; }
+.prov-meter { margin: 10px 0 2px; height: 5px; }
+.prov-steps {
+  display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none;
+  margin: 10px 0 0; padding: 0; font-family: var(--mono); font-size: 11.5px; color: var(--mut);
+}
+.prov-steps li { display: flex; align-items: center; gap: 6px; }
+.prov-steps li.done { color: var(--ink-2); }
+.prov-steps li.done .dot { background: var(--ok); }
+.prov-steps li.on { color: var(--accent); font-weight: 600; }
+.prov-steps li.on .dot { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.prov-log {
+  margin-top: 10px; background: #0b1017; color: #a9b9c9; border-radius: var(--r-sm);
+  padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.65;
+  max-height: 112px; overflow-y: auto; overflow-wrap: anywhere;
+}
+.prov-log .prov-mark { color: #6f8398; }
+.prov-log .on { color: #e8f0f7; }
+.prov-log .err { color: #ff9a94; }
+.prov-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.prov-foot .hint { margin: 0; flex: 1 1 180px; }
+.prov-foot button { margin-left: auto; }
+
+/* ---------- API: kunci + formulir ---------- */
+.apikey-fresh {
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2);
+  padding: 12px; margin: 12px 0 4px;
+}
+.apikey-val {
+  font-size: 12.5px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--r-sm); padding: 6px 8px; overflow-wrap: anywhere; max-width: 100%;
+}
+.apikey-ex {
+  margin: 10px 0 0; background: #0b1017; color: #a9b9c9; padding: 10px 12px;
+  border-radius: var(--r-sm); font-family: var(--mono); font-size: 11.5px;
+  line-height: 1.6; overflow-x: auto; white-space: pre;
+}
+.apikey-form { display: grid; gap: 12px; margin-top: 14px; max-width: 560px; }
+.scopes { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px 10px; margin: 0; display: grid; gap: 7px; }
+.scopes legend { padding: 0 4px; margin: 0; }
+.scope { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
+.scope input { width: auto; flex: 0 0 auto; accent-color: var(--accent); }
+
+/* Baris centang opsi (bedrock/geyser) di formulir buat server & billing:
+   kotak opsi selebar formulir, judul + satu baris alasan, bukan label kecil. */
+.srv-geyser {
+  display: flex; align-items: flex-start; gap: 9px; max-width: 560px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px;
+  background: var(--panel-2); font-size: 12.5px; color: var(--ink); cursor: pointer;
+}
+.srv-geyser input { width: auto; flex: 0 0 auto; margin-top: 2px; accent-color: var(--accent); }
+.srv-geyser b { font-weight: 600; font-size: 12.5px; }
+.srv-geyser .hint { color: var(--mut); font-size: 11.5px; line-height: 1.5; margin-top: 2px; }

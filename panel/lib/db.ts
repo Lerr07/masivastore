@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS orders (
   server_name TEXT NOT NULL,
   loader      TEXT NOT NULL DEFAULT 'fabric',
   mc_version  TEXT NOT NULL,
+  geyser      INTEGER NOT NULL DEFAULT 0,
   status      TEXT NOT NULL DEFAULT 'pending',
   note        TEXT,
   job_id      INTEGER,
@@ -247,6 +248,9 @@ function migrate(db: Db) {
   if (!hostCols.includes("ports")) db.exec("ALTER TABLE hosts ADD COLUMN ports TEXT NOT NULL DEFAULT '[]'");
   // Pasangan port listen→publik (NAT). Kosong = listen=publik.
   if (!hostCols.includes("port_pairs")) db.exec("ALTER TABLE hosts ADD COLUMN port_pairs TEXT NOT NULL DEFAULT '[]'");
+  // orders.geyser: pesanan dengan Bedrock/HP (Geyser + Floodgate) menyala.
+  const ordCols = (db.prepare("PRAGMA table_info(orders)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (ordCols.length && !ordCols.includes("geyser")) db.exec("ALTER TABLE orders ADD COLUMN geyser INTEGER NOT NULL DEFAULT 0");
   const npCols = (db.prepare("PRAGMA table_info(node_ports)").all() as Array<{ name: string }>).map((c) => c.name);
   if (!npCols.includes("public_port")) db.exec("ALTER TABLE node_ports ADD COLUMN public_port INTEGER");
 }
@@ -942,6 +946,7 @@ export type OrderRowDb = {
   server_name: string;
   loader: string;
   mc_version: string;
+  geyser: number;
   status: "pending" | "provisioning" | "active" | "failed" | "rejected" | "cancelled";
   note: string | null;
   job_id: number | null;
@@ -959,13 +964,14 @@ export function dbCreateOrder(o: {
   loader: string;
   mcVersion: string;
   note: string | null;
+  geyser?: boolean;
 }): number {
   const res = getDb()
     .prepare(
-      `INSERT INTO orders (user_id, plan, server_name, loader, mc_version, status, note, created_at)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO orders (user_id, plan, server_name, loader, mc_version, geyser, status, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
     )
-    .run(o.userId, o.plan, o.serverName, o.loader, o.mcVersion, o.note, new Date().toISOString());
+    .run(o.userId, o.plan, o.serverName, o.loader, o.mcVersion, o.geyser ? 1 : 0, o.note, new Date().toISOString());
   return Number(res.lastInsertRowid);
 }
 
