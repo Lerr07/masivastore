@@ -17,7 +17,15 @@ import {
   dbSetTopup,
   getDb,
 } from "./db";
-import { dbFindWingsServer, dbInsertWingsServer, dbListEggs, dbUpdateWingsServer, dbUsedPublicPorts } from "./wings-db";
+import {
+  dbDefaultNodeId,
+  dbFindWingsServer,
+  dbGetNode,
+  dbInsertWingsServer,
+  dbListEggs,
+  dbUpdateWingsServer,
+  dbUsedPublicPorts,
+} from "./wings-db";
 import { wingsCreateServer, wingsPower, wingsSyncServer } from "./wings-client";
 
 export { dbBalance, dbCreateOrder, dbCreateTopup, dbGetOrder, dbGetTopup, dbListOrders, dbListTopups, dbSetOrder, dbSetTopup };
@@ -244,6 +252,24 @@ export function decideTopup(id: number, deciderId: number, approve: boolean): { 
   return { ok: true };
 }
 
+/**
+ * Batalkan top-up `pending`. Hanya pemiliknya (atau admin). Tanpa ini salah
+ * ketik nominal menggantung di antrean admin selamanya.
+ */
+export function cancelTopup(
+  id: number,
+  actorId: number,
+  isAdmin: boolean,
+): { ok: boolean; error?: string; status?: number } {
+  const t = dbGetTopup(id);
+  if (!t) return { ok: false, error: "top-up tidak ada", status: 404 };
+  if (!isAdmin && t.user_id !== actorId) return { ok: false, error: "bukan top-up kamu", status: 403 };
+  if (t.status !== "pending") return { ok: false, error: `top-up sudah ${t.status}`, status: 409 };
+  dbSetTopup(id, { status: "cancelled", decided_at: nowIso(), decided_by: actorId });
+  audit("topup.cancel", `topup#${id}`, "ok", { user: t.user_id, amount: t.amount, by: actorId });
+  return { ok: true };
+}
+
 export function createOrder(userId: number, plan: string, name: string, loader: string, mcVersion: string, note: string | null): number {
   return dbCreateOrder({ userId, plan, serverName: name, loader, mcVersion, note });
 }
@@ -260,7 +286,12 @@ function eggForLoader(loader: string) {
 }
 
 /** Setujui pesanan: potong saldo, buat server Wings, catat langganan. */
-export async function approveOrder(id: number, deciderId: number): Promise<{ ok: boolean; uuid?: string; error?: string }> {
+export async function approveOrder(
+  id: number,
+  deciderId: number,
+  /** Node tujuan pilihan admin; kosong = node default panel. */
+  nodeId?: number | null,
+): Promise<{ ok: boolean; uuid?: string; error?: string }> {
   const order = dbGetOrder(id);
   if (!order) return { ok: false, error: "pesanan tidak ada" };
   if (order.status !== "pending") return { ok: false, error: `pesanan sudah berstatus ${order.status}` };
@@ -268,6 +299,9 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
   if (!plan) return { ok: false, error: "paket tidak dikenal" };
   const egg = eggForLoader(order.loader);
   if (!egg) return { ok: false, error: "tidak ada egg untuk loader ini" };
+  // Admin boleh memilih node saat menyetujui; kalau tidak, pakai node default.
+  const targetNode = nodeId ?? dbDefaultNodeId();
+  if (!dbGetNode(targetNode)) return { ok: false, error: "node tujuan tidak ada" };
   const image = Object.values(egg.json.docker_images ?? {})[0] as string | undefined;
   if (!image) return { ok: false, error: "egg tidak punya docker image" };
 
@@ -284,6 +318,7 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
     disk_mb: plan.storage_gb * 1024,
     cpu_percent: plan.cpu_pct,
     owner_id: order.user_id,
+    node_id: targetNode,
     env: order.mc_version ? { MC_VERSION: order.mc_version } : {},
       skip_install: false,
     });
@@ -303,21 +338,38 @@ export async function approveOrder(id: number, deciderId: number): Promise<{ ok:
   }
   createSub(uuid, order.user_id, plan);
   dbSetOrder(id, { status: "active", server_id: uuid, decided_at: nowIso(), decided_by: deciderId });
-  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id });
+  audit("order.approve", `order#${id}`, "ok", { uuid, plan: plan.id, user: order.user_id, node: targetNode });
   return { ok: true, uuid };
 }
 
-export function rejectOrder(id: number, deciderId: number): { ok: boolean; error?: string } {
+export function rejectOrder(id: number, deciderId: number, reason: string | null = null): { ok: boolean; error?: string } {
   const order = dbGetOrder(id);
   if (!order) return { ok: false, error: "pesanan tidak ada" };
   if (order.status !== "pending") return { ok: false, error: `pesanan sudah berstatus ${order.status}` };
-  dbSetOrder(id, { status: "rejected", decided_at: nowIso(), decided_by: deciderId });
-  audit("order.reject", `order#${id}`, "ok", { user: order.user_id });
+  // Alasan penolakan disimpan di `error` (sudah dibaca klien di Riwayat pesanan);
+  // `note` = catatan klien yang tidak boleh ditimpa.
+  dbSetOrder(id, { status: "rejected", decided_at: nowIso(), decided_by: deciderId, error: reason?.trim() || null });
+  audit("order.reject", `order#${id}`, "ok", { user: order.user_id, reason: reason?.trim() || null });
   return { ok: true };
 }
 
 export function rupiah(n: number): string {
   return "Rp " + Math.round(n).toLocaleString("id-ID");
+}
+
+/** Batalkan pesanan `pending` (klien atau admin). Saldo belum dipotong, jadi tidak ada refund. */
+export function cancelOrder(
+  id: number,
+  actorId: number,
+  isAdmin: boolean,
+): { ok: boolean; error?: string; status?: number } {
+  const order = dbGetOrder(id);
+  if (!order) return { ok: false, error: "pesanan tidak ada", status: 404 };
+  if (!isAdmin && order.user_id !== actorId) return { ok: false, error: "bukan pesanan kamu", status: 403 };
+  if (order.status !== "pending") return { ok: false, error: `pesanan sudah ${order.status}`, status: 409 };
+  dbSetOrder(id, { status: "cancelled", decided_at: nowIso(), decided_by: actorId });
+  audit("order.cancel", `order#${id}`, "ok", { user: order.user_id, by: actorId });
+  return { ok: true };
 }
 
 /** Apakah server ini sedang diskors karena tunggakan (langganan suspended)? */

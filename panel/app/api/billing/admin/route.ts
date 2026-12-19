@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { isOwner } from "@/lib/access";
 import { dbAddBalance, dbListOrders, dbListTopups, getDb } from "@/lib/db";
 import { listPlans, listSubs, updatePlan, type Plan } from "@/lib/billing";
+import { dbDefaultNodeId, dbListNodes, dbSetDefaultNodeId } from "@/lib/wings-db";
 
 async function adminOnly() {
   const me = await requireUser();
@@ -27,7 +28,17 @@ export async function GET() {
     role: String(u.role),
     balance: Number(u.balance ?? 0),
   }));
-  return NextResponse.json({ subscriptions: listSubs(), orders: dbListOrders(), topups: dbListTopups(), plans: listPlans(false), users });
+  // Daftar node + node default: admin memilih ke mesin mana pesanan dibuat.
+  const nodes = dbListNodes().map((n) => ({ id: n.id, name: n.name, fqdn: n.fqdn, location_id: n.location_id ?? null }));
+  return NextResponse.json({
+    subscriptions: listSubs(),
+    orders: dbListOrders(),
+    topups: dbListTopups(),
+    plans: listPlans(false),
+    users,
+    nodes,
+    default_node_id: dbDefaultNodeId(),
+  });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -40,10 +51,19 @@ export async function PATCH(req: NextRequest) {
     amount?: number;
     note?: string;
     plan?: Partial<Plan>;
+    node_id?: number | null;
   };
   if (body.op === "plan" && body.id && body.plan) {
     const ok = updatePlan(body.id, body.plan);
     return NextResponse.json({ ok }, { status: ok ? 200 : 400 });
+  }
+  if (body.op === "default_node") {
+    try {
+      dbSetDefaultNodeId(body.node_id ? Math.floor(Number(body.node_id)) : null);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    }
+    return NextResponse.json({ ok: true, default_node_id: dbDefaultNodeId() });
   }
   if (body.op === "adjust" && body.user_id) {
     const amount = Math.round(Number(body.amount ?? 0));

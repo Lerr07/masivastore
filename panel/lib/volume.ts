@@ -20,6 +20,21 @@ export const MOUNT_PREFIX = "/mnt/wings-node";
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
+/**
+ * Apakah path ini benar-benar titik mount, bukan direktori kosong biasa?
+ *
+ * `stat().isDirectory()` menipu: skrip mount membuat `mkdir -p /mnt/wings-node<id>`
+ * sebelum sshfs jalan, jadi saat tunnel mati/sshfs belum naik direktorinya ADA
+ * dan panel mengira volume sudah ter-mount → `scandir` ENOENT/EACCES di
+ * `/mnt/wings-node3/<uuid>`. Sumber kebenaran hanya /proc/mounts.
+ */
+async function isMountpoint(p: string): Promise<boolean> {
+  const mounts = await fs.readFile("/proc/mounts", "utf8").catch(() => "");
+  const want = path.resolve(p);
+  const mountField = (line: string) => path.resolve(line.split(" ")[1] ?? "");
+  return mounts.split(String.fromCharCode(10)).some((line) => mountField(line) === want);
+}
+
 /** Akar volume untuk satu node. Lokal = path asli, remote = titik mount sshfs. */
 export function volumeRootFor(nodeId: number | null | undefined, localNodeId: number): string {
   if (!nodeId || nodeId === localNodeId) return VOLUME_ROOT;
@@ -44,8 +59,7 @@ export function volumeDir(uuid: string, root: string = VOLUME_ROOT): string {
  */
 export async function ensureVolumeRoot(root: string, nodeId: number, sshPort: number | null): Promise<void> {
   if (!isRemoteRoot(root)) return;
-  const mounted = await fs.stat(root).then((s) => s.isDirectory()).catch(() => false);
-  if (mounted) return;
+  if (await isMountpoint(root)) return;
   if (!sshPort) {
     throw new Error(
       `volume node ${nodeId} belum ter-mount dan port SSH node belum diisi — isi "Port SSH (sshfs)" di tab Resource node itu`,
@@ -56,8 +70,9 @@ export async function ensureVolumeRoot(root: string, nodeId: number, sshPort: nu
   }).catch((e: NodeJS.ErrnoException & { stderr?: string }) => {
     throw new Error(`gagal mount volume node ${nodeId}: ${String(e.stderr ?? e.message).trim().slice(0, 300)}`);
   });
-  const ok = await fs.stat(root).then((s) => s.isDirectory()).catch(() => false);
-  if (!ok) throw new Error(`volume node ${nodeId} tetap tidak ter-mount setelah percobaan mount`);
+  if (!(await isMountpoint(root))) {
+    throw new Error(`volume node ${nodeId} tetap tidak ter-mount setelah percobaan mount`);
+  }
 }
 
 /**

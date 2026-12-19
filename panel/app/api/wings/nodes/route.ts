@@ -19,6 +19,7 @@ import {
   dbAddNodePort,
   dbDeleteNode,
   dbDeleteNodePort,
+  dbGetLocation,
   dbGetNode,
   dbInsertNode,
   dbListNodePorts,
@@ -57,6 +58,8 @@ function nodeJson(n: NodeRow) {
     public_host: n.public_host,
     memory_mb: n.memory_mb,
     disk_mb: n.disk_mb,
+    location_id: n.location_id ?? null,
+    sftp_enabled: n.sftp_enabled !== 0,
     token_id_masked: n.token_id ? mask(n.token_id) : null,
     configured: Boolean(n.token && n.token_id),
   };
@@ -174,6 +177,8 @@ export async function POST(req: NextRequest) {
     public_host?: string;
     memory_mb?: number;
     disk_mb?: number;
+    location_id?: number;
+    sftp_enabled?: boolean;
   };
 
   const name = String(body.name ?? "").trim();
@@ -188,6 +193,13 @@ export async function POST(req: NextRequest) {
   const publicHost = checkHost(body.public_host);
   if (publicHost instanceof Error) return err(publicHost.message);
 
+  // Lokasi wajib: admin membuat lokasi dulu (Pterodactyl: Locations → Nodes).
+  const locationId = Number(body.location_id);
+  if (!Number.isInteger(locationId) || locationId <= 0) {
+    return err("lokasi wajib dipilih — buat lokasi dulu di halaman Node");
+  }
+  if (!dbGetLocation(locationId)) return err("lokasi tidak ada", 404);
+
   const id = dbInsertNode({
     uuid: randomUUID(),
     name,
@@ -200,11 +212,13 @@ export async function POST(req: NextRequest) {
     public_host: publicHost,
     memory_mb: Math.max(0, Math.floor(Number(body.memory_mb) || 0)),
     disk_mb: Math.max(0, Math.floor(Number(body.disk_mb) || 0)),
+    location_id: locationId,
+    sftp_enabled: body.sftp_enabled === false ? 0 : 1,
     // Token baru: Wings memakai pasangan ini untuk memanggil panel.
     token_id: randomBytes(24).toString("base64").slice(0, 32),
     token: randomBytes(48).toString("base64").slice(0, 64),
   });
-  audit("wings.node.create", "node", "ok", { id, fqdn });
+  audit("wings.node.create", "node", "ok", { id, fqdn, location: locationId });
   return NextResponse.json({ ok: true, node: nodeJson(dbGetNode(id)!) }, { status: 201 });
 }
 
@@ -250,6 +264,8 @@ export async function PATCH(req: NextRequest) {
     memory_mb?: number;
     disk_mb?: number;
     ssh_port?: number | null;
+    location_id?: number;
+    sftp_enabled?: boolean;
     rotate_token?: boolean;
   };
   const id = Number(body.id);
@@ -288,6 +304,12 @@ export async function PATCH(req: NextRequest) {
     const p = Math.floor(Number(body.ssh_port));
     patch.ssh_port = Number.isFinite(p) && p >= 1 && p <= 65535 ? p : null;
   }
+  if (body.location_id !== undefined) {
+    const lid = Number(body.location_id);
+    if (!Number.isInteger(lid) || !dbGetLocation(lid)) return err("lokasi tidak ada", 404);
+    patch.location_id = lid;
+  }
+  if (body.sftp_enabled !== undefined) patch.sftp_enabled = body.sftp_enabled ? 1 : 0;
   if (body.rotate_token) {
     patch.token_id = randomBytes(24).toString("base64").slice(0, 32);
     patch.token = randomBytes(48).toString("base64").slice(0, 64);

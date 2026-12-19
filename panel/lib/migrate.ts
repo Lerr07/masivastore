@@ -98,30 +98,50 @@ export async function migrateServer(
   await ensureVolumeRoot(dstRoot, targetNodeId, dst.ssh_port ?? null);
 
   say("menyalin volume…", 5);
-  const copy = execFileP(
+  // Helper memulai rsync sebagai unit systemd transient lalu keluar; salinan
+  // tidak boleh jadi anak panel karena systemd membunuh cgroup panel saat ia
+  // restart (dan panel memang restart sendiri bila sshfs menggantung).
+  // Nomor node tujuan + port SSH dikirim ke unit supaya ia bisa me-remount
+  // sshfs sendiri setelah koneksi putus (tanpa itu salinan berhenti permanen).
+  await execFileP(
     "sudo",
     ["-n", "/usr/local/bin/pterodactyl-volume", "migrate-copy", uuid, dstRoot, "--root", srcRoot],
-    { timeout: 12 * 3600_000, maxBuffer: 1 << 20 },
-  );
-  // rsync menulis persen ke berkas; selagi menyalin, laporkan ke job.
-  let copying = true;
-  const watch = (async () => {
-    while (copying) {
-      await sleep(3000);
-      if (!copying) break;
-      const p = await readPct(uuid);
-      say(`menyalin volume… ${p}%`, 5 + Math.round(p * 0.8));
+    {
+      timeout: 60_000,
+      maxBuffer: 1 << 20,
+      env: { ...process.env, WINGS_NODE_ID: String(targetNodeId), WINGS_SSH_PORT: String(dst.ssh_port ?? 2024) },
+    },
+  ).catch((e: NodeJS.ErrnoException & { stderr?: string }) => {
+    throw new Error(`gagal memulai salinan: ${String(e.stderr ?? e.message).trim().slice(0, 300)}`);
+  });
+
+  // Tunggu unit selesai; .done berisi kode keluar rsync.
+  const doneFile = `/run/wings-migrate-${uuid}.done`;
+  const deadline = Date.now() + 6 * 3600_000;
+  for (;;) {
+    await sleep(3000);
+    const p = await readPct(uuid);
+    say(`menyalin volume… ${p}%`, 5 + Math.round(p * 0.8));
+    const done = await fs.readFile(doneFile, "utf8").catch(() => "");
+    if (done.trim() !== "") {
+      if (done.trim() !== "0") throw new Error(`salin volume gagal (rsync kode ${done.trim()})`);
+      break;
     }
-  })();
-  try {
-    await copy;
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException & { stderr?: string };
-    throw new Error(`salin volume gagal: ${String(err.stderr ?? err.message).trim().slice(0, 300)}`);
-  } finally {
-    copying = false;
-    await watch.catch(() => undefined);
+    // Unit bisa mati tanpa menulis .done (mis. dibunuh); jangan menggantung.
+    const alive = await execFileP("systemctl", ["is-active", `wings-migrate-${uuid}.service`])
+      .then((r) => r.stdout.trim() === "active")
+      .catch(() => false);
+    if (!alive) {
+      const again = await fs.readFile(doneFile, "utf8").catch(() => "");
+      if (again.trim() !== "") {
+        if (again.trim() !== "0") throw new Error(`salin volume gagal (rsync kode ${again.trim()})`);
+        break;
+      }
+      throw new Error("proses salin berhenti tanpa hasil — periksa journalctl -u wings-migrate");
+    }
+    if (Date.now() > deadline) throw new Error("salin volume melebihi 6 jam — dibatalkan");
   }
+  await fs.rm(doneFile, { force: true }).catch(() => undefined);
 
   // Catatan panel dulu, baru Wings tujuan: Wings menarik settings dari panel,
   // jadi node_id & port di DB harus sudah benar sebelum create.

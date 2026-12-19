@@ -2,7 +2,7 @@
 
 // Detail server Wings: tab Konsol | Files | Backup | Startup | Bahaya.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -16,7 +16,9 @@ import { SchedulesPanel } from "./SchedulesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { UsersPanel } from "./UsersPanel";
 import { PlayersPanel } from "./PlayersPanel";
-import { SkeletonLines } from "@/components/ui/States";
+import { SftpPanel } from "./SftpPanel";
+import { NetworkPanel } from "./NetworkPanel";
+import { GeyserPanel } from "./GeyserPanel";
 
 type EggVar = { env_variable: string; default_value?: string; description?: string; user_viewable?: boolean; user_editable?: boolean };
 type Egg = { name: string; docker_images?: Record<string, string>; startup?: string; variables?: EggVar[] };
@@ -24,7 +26,7 @@ type Srv = {
   uuid: string;
   name: string;
   description: string | null;
-  egg: Egg;
+  egg: { id: number; uuid: string; name: string; json: Egg; nest_id: number | null };
   image: string;
   startup: string | null;
   memory_mb: number;
@@ -46,11 +48,13 @@ type Srv = {
   kind: "plugin" | "mod" | null;
   software: string;
   mc_version: string;
+  /** Kunci env yang menyimpan versi MC (mis. MINECRAFT_VERSION). */
+  version_key?: string;
 };
 
-const TABS = ["Konsol", "Pemain", "Files", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
+const TABS = ["Konsol", "Pemain", "Files", "SFTP", "Jaringan", "Bedrock", "Backup", "Jadwal", "Users", "Mods", "Versi", "Startup", "Setting", "Activity", "Bahaya"] as const;
 type Tab = (typeof TABS)[number];
-const ADMIN_TABS: ReadonlySet<string> = new Set(["Startup", "Bahaya"]);
+const ADMIN_TABS: ReadonlySet<string> = new Set(["Bahaya"]);
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -76,8 +80,14 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   const [port, setPort] = useState(0);
   const [publicPort, setPublicPort] = useState<number | "">("");
   const [startup, setStartup] = useState("");
+  const startup0 = useRef("");
   const [domain, setDomain] = useState("");
   const [env, setEnv] = useState<Record<string, string>>({});
+
+  // migrasi node (owner): daftar node tujuan + pilihan
+  const [nodes, setNodes] = useState<{ id: number; name: string }[]>([]);
+  const [moveTo, setMoveTo] = useState<number | "">("");
+  const [migrateJob, setMigrateJob] = useState<{ job: number; phase: string; pct: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -90,7 +100,9 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       setCpu(s.cpu_percent);
       setPort(s.allocation_port);
       setPublicPort(s.public_port ?? "");
-      setStartup(s.startup ?? s.egg.startup ?? "");
+      const su = s.startup ?? s.egg.json?.startup ?? "";
+      setStartup(su);
+      startup0.current = su;
       setDomain(s.domain ?? "");
       setEnv(s.env ?? {});
     } catch (e) {
@@ -101,6 +113,54 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Daftar node hanya untuk owner (endpoint-nya menolak non-owner).
+  useEffect(() => {
+    if (!srv?.can_manage) return;
+    void api<{ id: number; name: string }[]>(`/api/wings/nodes`)
+      .then(setNodes)
+      .catch(() => setNodes([]));
+  }, [srv?.can_manage]);
+
+  // Migrasi jalan sebagai job latar; UI menanyakan progres tiap 3 detik.
+  useEffect(() => {
+    const job = migrateJob?.job;
+    if (!job) return;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const j = await api<{ phase: string | null; pct: number; status: string; error: string | null }>(
+          `/api/wings/servers/migrate?job=${job}`,
+        );
+        if (!alive) return;
+        setMigrateJob({ job, phase: j.phase ?? "", pct: j.pct });
+        if (j.status !== "running") {
+          setBusy(false);
+          if (j.status === "failed") {
+            show(j.error ?? "migrasi gagal", "err");
+          } else {
+            show("migrasi selesai");
+            setMoveTo("");
+            void load();
+          }
+          setMigrateJob(null);
+          return;
+        }
+      } catch (e) {
+        if (alive) {
+          show((e as Error).message, "err");
+          setBusy(false);
+          setMigrateJob(null);
+        }
+        return;
+      }
+      setTimeout(() => void tick(), 3000);
+    };
+    void tick();
+    return () => {
+      alive = false;
+    };
+  }, [migrateJob?.job, load, show]);
 
   const power = async (action: string) => {
     setBusy(true);
@@ -117,15 +177,55 @@ export function ServerDetail({ uuid }: { uuid: string }) {
   const saveStartup = async () => {
     setBusy(true);
     try {
-      await api(`/api/wings/server`, {
-        method: "PATCH",
-        body: JSON.stringify({ uuid, name, image, memory_mb: memory, disk_mb: disk, cpu_percent: cpu, domain: domain.trim() || null, startup, env }),
-      });
+      // Klien hanya mengirim startup + env; kunci versi dibuang karena milik
+      // tab Versi (yang juga menjalankan ulang install script). Admin kirim semua.
+      // Startup hanya dikirim bila benar-benar diubah: server lama ber-startup
+      // NULL (ikut template egg) dan simpan apa pun tak boleh mengunci template.
+      const payload: Record<string, unknown> = startup !== startup0.current ? { uuid, startup } : { uuid };
+      if (canManage) {
+        Object.assign(payload, {
+          name,
+          image,
+          memory_mb: memory,
+          disk_mb: disk,
+          cpu_percent: cpu,
+          domain: domain.trim() || null,
+          env,
+        });
+      } else {
+        const rest: Record<string, string> = { ...env };
+        delete rest[vKey];
+        payload.env = rest;
+        // Versi Java = image egg; klien boleh ganti. Kirim hanya bila berubah
+        // supaya image lama di luar egg tidak ditolak validasi.
+        if (image && image !== srv?.image) payload.image = image;
+      }
+      await api(`/api/wings/server`, { method: "PATCH", body: JSON.stringify(payload) });
       show("tersimpan — berlaku pada start berikutnya");
       void load();
     } catch (e) {
       show((e as Error).message, "err");
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const migrate = async () => {
+    if (!moveTo) return;
+    const to = nodes.find((n) => n.id === moveTo)?.name ?? `node ${moveTo}`;
+    if (!confirm(`Pindahkan ${srv?.name} ke ${to}? Server dimatikan, volume disalin, lalu container lama dihapus.`))
+      return;
+    setBusy(true);
+    setMigrateJob({ job: 0, phase: "mengantre…", pct: 0 });
+    try {
+      const r = await api<{ job: number }>(`/api/wings/servers/migrate`, {
+        method: "POST",
+        body: JSON.stringify({ uuid, node_id: moveTo }),
+      });
+      setMigrateJob({ job: r.job, phase: "mengantre…", pct: 0 });
+    } catch (e) {
+      setMigrateJob(null);
+      show((e as Error).message, "err");
       setBusy(false);
     }
   };
@@ -150,32 +250,18 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       </p>
     );
   }
-  // Muat pertama: kerangka halaman, bukan satu baris "memuat…" di kiri atas.
-  if (!srv) {
-    return (
-      <>
-        <div className="ph">
-          <div>
-            <div className="skel" style={{ width: 120, height: 10, marginBottom: 10 }} />
-            <div className="skel" style={{ width: 210, height: 20, marginBottom: 8 }} />
-            <div className="skel" style={{ width: 260, height: 11 }} />
-          </div>
-        </div>
-        <div className="tabs" style={{ marginBottom: 12 }}>
-          {TABS.slice(0, 6).map((t) => (
-            <div key={t} className="skel" style={{ width: 62, height: 28, borderRadius: 8 }} />
-          ))}
-        </div>
-        <div className="panel">
-          <SkeletonLines rows={5} />
-        </div>
-      </>
-    );
-  }
+  if (!srv) return <p className="pad mut">memuat…</p>;
 
-  const images = Object.values(srv.egg.docker_images ?? {});
-  const vars = srv.egg.variables ?? [];
+  // Label versi Java ada di dalam JSON egg ({"Java 21": "ghcr.io/pterodactyl/yolks:java_21"}),
+  // jadi admin memilih "Java 21" bukan nama image mentah.
+  const imageEntries = Object.entries(srv.egg.json?.docker_images ?? {});
+  const vars = srv.egg.json?.variables ?? [];
   const canShare = srv.can_write;
+  // can_manage = admin: hanya admin boleh menyentuh resource, port, subdomain,
+  // dan versi Java. Klien tetap bisa mengubah startup command & env egg,
+  // kecuali kunci versi (itu milik tab Versi).
+  const canManage = srv.can_manage;
+  const vKey = srv.version_key ?? "MINECRAFT_VERSION";
   const tabs = TABS.filter(
     (t) => (srv.kind !== null || t !== "Mods") && (srv.can_manage || !ADMIN_TABS.has(t)),
   );
@@ -235,6 +321,9 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       ) : null}
       {tab === "Pemain" ? <PlayersPanel uuid={uuid} /> : null}
       {tab === "Files" ? <FileManager uuid={uuid} /> : null}
+      {tab === "SFTP" ? <SftpPanel uuid={uuid} /> : null}
+      {tab === "Jaringan" ? <NetworkPanel uuid={uuid} address={srv.address} /> : null}
+      {tab === "Bedrock" ? <GeyserPanel uuid={uuid} /> : null}
       {tab === "Backup" ? (
         <div className="panel">
           <BackupPanel uuid={uuid} canRestore={srv.can_manage} />
@@ -252,13 +341,13 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       {tab === "Versi" ? (
         <div className="panel">
           <VersionPanel
-            uuid={uuid}
-            software={srv.software}
-            current={srv.mc_version}
-            image={srv.image}
-            images={images}
-            canManage={srv.can_manage}
-          />
+              uuid={uuid}
+              software={srv.software}
+              current={srv.mc_version}
+              images={imageEntries.map(([, img]) => img)}
+              image={srv.image}
+              canManage={canManage}
+            />
         </div>
       ) : null}
 
@@ -289,76 +378,125 @@ export function ServerDetail({ uuid }: { uuid: string }) {
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <label>
-              {/* Datalist, bukan <select>: image di luar daftar egg (mis. yolks
-                  java_21 khusus) harus bisa diketik, bukan hanya dipilih. */}
-              <span className="hint">Docker image</span>
-              <input
-                list="startup-images"
-                value={image}
-                onChange={(e) => setImage(e.target.value.trim())}
-                className="mono"
-                style={{ width: "100%", maxWidth: 320 }}
-              />
-              <datalist id="startup-images">
-                {[...new Set([image, ...images])].filter(Boolean).map((img) => (
-                  <option key={img} value={img} />
+              <span className="hint">Versi Java</span>
+              <select value={image} onChange={(e) => setImage(e.target.value)} style={{ width: "100%", maxWidth: 360 }}>
+                {imageEntries.map(([label, img]) => (
+                  <option key={img} value={img}>
+                    {label} — {img}
+                  </option>
                 ))}
-              </datalist>
+                {imageEntries.every(([, img]) => img !== image) ? <option value={image}>{image} (di luar egg)</option> : null}
+              </select>
+              <span className="hint">
+                Versi Java ikut label egg (Java 8/11/17/21/25). Berlaku setelah server di-start ulang.
+                Versi Minecraft diatur di tab Versi.
+              </span>
             </label>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <label>
                 <span className="hint">RAM (MB)</span>
-                <input type="number" min={64} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
+                {canManage ? (
+                  <input type="number" min={64} value={memory} onChange={(e) => setMemory(Number(e.target.value))} style={{ width: 110 }} />
+                ) : (
+                  <span className="mono">{srv.memory_mb} MB</span>
+                )}
               </label>
               <label>
                 <span className="hint">Disk (MB, 0 = bebas)</span>
-                <input type="number" min={0} value={disk} onChange={(e) => setDisk(Number(e.target.value))} style={{ width: 150 }} />
+                {canManage ? (
+                  <input type="number" min={0} value={disk} onChange={(e) => setDisk(Number(e.target.value))} style={{ width: 150 }} />
+                ) : (
+                  <span className="mono">{srv.disk_mb ? `${srv.disk_mb} MB` : "bebas"}</span>
+                )}
               </label>
               <label>
                 <span className="hint">CPU % (0 = bebas)</span>
-                <input type="number" min={0} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} style={{ width: 120 }} />
+                {canManage ? (
+                  <input type="number" min={0} value={cpu} onChange={(e) => setCpu(Number(e.target.value))} style={{ width: 120 }} />
+                ) : (
+                  <span className="mono">{srv.cpu_percent ? `${srv.cpu_percent}%` : "bebas"}</span>
+                )}
               </label>
-              <div>
-                <span className="hint" style={{ display: "block", marginBottom: 4 }}>
-                  Port (dari kolam alokasi node)
-                </span>
-                <span className="mono">
-                  bind :{srv.allocation_port}
-                  {srv.public_port && srv.public_port !== srv.allocation_port
-                    ? ` · publik :${srv.public_port} (NAT)`
-                    : " · tanpa NAT"}
-                </span>
-                <p className="hint" style={{ margin: "4px 0 0" }}>
-                  Port dan padanan NAT diatur di tab <Link href="/node">Node</Link>, bukan per server.
-                </p>
-              </div>
+              {canManage ? (
+                <div>
+                  <span className="hint" style={{ display: "block", marginBottom: 4 }}>
+                    Port (dari kolam alokasi node)
+                  </span>
+                  <span className="mono">
+                    bind :{srv.allocation_port}
+                    {srv.public_port && srv.public_port !== srv.allocation_port
+                      ? ` · publik :${srv.public_port} (NAT)`
+                      : " · tanpa NAT"}
+                  </span>
+                  <p className="hint" style={{ margin: "4px 0 0" }}>
+                    Port utama & port tambahan diatur di tab Jaringan; padanan NAT di kolam node.
+                  </p>
+                </div>
+              ) : null}
             </div>
-            <label>
-              <span className="hint">Subdomain (kosongkan untuk hanya host:port)</span>
-              <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="survival" className="mono" />
-            </label>
+            {canManage ? (
+              <>
+                <label>
+                  <span className="hint">
+                    Subdomain — kosongkan untuk memakai host node{" "}
+                    {(() => {
+                      const h = srv.hostname ?? srv.address.split(":")[0];
+                      return h && h !== "0.0.0.0" ? <span className="mono">({h})</span> : "(host publik node belum diisi di tab Node)";
+                    })()}
+                  </span>
+                  <input
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                    placeholder="kosong = host node"
+                    className="mono"
+                  />
+                </label>
+                <label>
+                  <span className="hint">
+                    Versi Minecraft <span className="mut">(diatur di tab Versi)</span>
+                  </span>
+                  <span className="mono">{srv.mc_version || "—"}</span>
+                </label>
+              </>
+            ) : null}
             <label>
               <span className="hint">Startup command (template egg)</span>
-              <input value={startup} onChange={(e) => setStartup(e.target.value)} className="mono" />
+              {canManage ? (
+                <input value={startup} onChange={(e) => setStartup(e.target.value)} className="mono" />
+              ) : (
+                <span className="mono">{startup || "—"}</span>
+              )}
             </label>
             {vars.length > 0 ? (
               <div>
                 <span className="hint" style={{ display: "block", marginBottom: 6 }}>
-                  Variabel egg
+                  Variabel egg{canManage ? "" : " — kunci versi diatur di tab Versi"}
                 </span>
                 <div style={{ display: "grid", gap: 8 }}>
-                  {vars.map((v) => (
-                    <label key={v.env_variable}>
-                      <span className="hint">
-                        {v.env_variable}
-                        {v.description ? ` — ${v.description}` : ""}
-                      </span>
-                      <input
-                        value={env[v.env_variable] ?? v.default_value ?? ""}
-                        onChange={(e) => setEnv((prev) => ({ ...prev, [v.env_variable]: e.target.value }))}
-                      />
-                    </label>
-                  ))}
+                  {vars.map((v) => {
+                    // Klien tidak boleh menggeser versi dari sini: nilai versi
+                    // hanya berubah lewat tab Versi (yang juga menjalankan ulang
+                    // install script).
+                    const locked = !canManage && v.env_variable === vKey;
+                    return (
+                      <label key={v.env_variable}>
+                        <span className="hint">
+                          {v.env_variable}
+                          {v.description ? ` — ${v.description}` : ""}
+                          {locked ? " (diatur di tab Versi)" : ""}
+                        </span>
+                        {locked ? (
+                          <span className="mono">{env[v.env_variable] ?? v.default_value ?? "—"}</span>
+                        ) : (
+                          <input
+                            value={env[v.env_variable] ?? v.default_value ?? ""}
+                            onChange={(e) => setEnv((prev) => ({ ...prev, [v.env_variable]: e.target.value }))}
+                            readOnly={!canManage && v.user_editable === false}
+                          />
+                        )}
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -372,6 +510,54 @@ export function ServerDetail({ uuid }: { uuid: string }) {
       ) : null}
 
       {tab === "Bahaya" ? (
+        <>
+        <div className="panel pad" style={{ marginBottom: 14 }}>
+          <h2>Pindah node</h2>
+          <p className="mut">
+            Server <b>{srv.name}</b> sekarang di <b>{srv.node}</b>. Migrasi mematikan server, menyalin seluruh
+            volume (world, plugin/mods, config) ke node tujuan, mengambil satu port dari kolam node itu, lalu
+            menghapus container di node asal. Backup tar tidak ikut pindah.
+            {srv.public_port ? ` Port publik NAT :${srv.public_port} akan diganti port node tujuan.` : ""}
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label>
+              <span className="hint" style={{ display: "block", marginBottom: 4 }}>
+                Node tujuan
+              </span>
+              <select
+                value={moveTo}
+                onChange={(e) => setMoveTo(e.target.value ? Number(e.target.value) : "")}
+                style={{ minWidth: 220 }}
+              >
+                <option value="">— pilih node —</option>
+                {nodes
+                  .filter((n) => n.id !== srv.node_id)
+                  .map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <button type="button" className="p" disabled={busy || !moveTo} onClick={() => void migrate()}>
+              Mulai migrasi
+            </button>
+          </div>
+          {migrateJob ? (
+            <div style={{ marginTop: 10 }}>
+              <p className="hint" style={{ margin: "0 0 4px" }}>
+                {migrateJob.phase} ({migrateJob.pct}%) — biarkan tab ini terbuka; proses tetap jalan di server.
+              </p>
+              <div style={{ height: 6, background: "var(--border)", borderRadius: 3, overflow: "hidden" }}>
+                <div style={{ width: `${migrateJob.pct}%`, height: "100%", background: "var(--accent)" }} />
+              </div>
+            </div>
+          ) : null}
+          {nodes.length > 0 && nodes.filter((n) => n.id !== srv.node_id).length === 0 ? (
+            <p className="hint">Belum ada node lain — tambahkan di halaman Node.</p>
+          ) : null}
+        </div>
+
         <div className="panel pad">
           <h2>Hapus server</h2>
           <p className="mut">
@@ -382,6 +568,7 @@ export function ServerDetail({ uuid }: { uuid: string }) {
             Hapus server permanen
           </button>
         </div>
+        </>
       ) : null}
     </>
   );

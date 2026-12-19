@@ -50,6 +50,8 @@ export type EggRecord = {
   id: number;
   uuid: string;
   name: string;
+  /** Nest pemilik egg; NULL = belum dimasukkan ke nest mana pun. */
+  nest_id: number | null;
   json: Egg;
 };
 
@@ -83,6 +85,8 @@ export type WingsServer = {
   image: string;
   startup: string | null;
   status: string | null;
+  /** Waktu install terakhir menurut Wings; berubah = script install selesai. */
+  installed_at: string | null;
   /** true = lewati install script egg (dipakai saat migrasi data lama). */
   skip_install: boolean;
 };

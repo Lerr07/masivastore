@@ -40,7 +40,10 @@ export async function GET(req: Request) {
     ? process.env.WINGS_PUBLIC_URL ?? `${panelBase}/wings`
     : node.behind_proxy === 1
       ? `${panelBase}/wings-node${node.id}`
-      : `${node.scheme}://${node.public_host || node.fqdn}:${node.daemon_port}`;
+      // public_host = alamat join PEMAAIN (mis. play.masivastore.my.id), bukan
+      // alamat daemon. Wings dicapai lewat fqdn node (node2.masivastore.my.id,
+      // TLS di gateway rathole). Port dibuang kalau 443/80.
+      : `${node.scheme}://${node.fqdn}${[80, 443].includes(node.daemon_port) ? "" : `:${node.daemon_port}`}`;
   const wsBase = publicUrl.replace(/^http/, "ws");
   const token = signWingsJwt(node.token, {
     serverUuid: uuid,
