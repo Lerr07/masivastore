@@ -346,20 +346,24 @@ export default function BillingPanel() {
                 checked={plan === p.id}
                 onChange={() => setPlan(p.id)}
               />
-              <span className="plan-top">
+              <span className="plan-main">
                 {/* Ikon = tekstur item Minecraft yang sama dengan nama paket. */}
                 <img className="mod-ic plan-tex" src={`/plans/${p.id}.png`} alt="" aria-hidden="true" />
-                <b className="plan-nm">{p.name}</b>
-                {plan === p.id && <span className="chip ok plan-chk">dipilih</span>}
-              </span>
-              <span className="plan-specs">
-                <span title="RAM">{SPEC_ICONS.ram}{gb(p.ram_mb)}</span>
-                <span title="CPU">{SPEC_ICONS.cpu}{p.cpu_pct}%</span>
-                <span title="Disk">{SPEC_ICONS.disk}{p.storage_gb} GB</span>
-                <span title="Slot">{SPEC_ICONS.slot}{p.slots} slot</span>
+                <span className="plan-info">
+                  <span className="plan-top">
+                    <b className="plan-nm">{p.name}</b>
+                    {plan === p.id && <span className="chip ok plan-chk">dipilih</span>}
+                  </span>
+                  <span className="plan-specs">
+                    <span title="RAM">{SPEC_ICONS.ram}{gb(p.ram_mb)}</span>
+                    <span title="CPU">{SPEC_ICONS.cpu}{p.cpu_pct}%</span>
+                    <span title="Disk">{SPEC_ICONS.disk}{p.storage_gb} GB</span>
+                    <span title="Slot">{SPEC_ICONS.slot}{p.slots} slot</span>
+                  </span>
+                  <span className="plan-price"><b>{rp(p.price_idr)}</b><span className="mut">/bln</span></span>
+                </span>
               </span>
               <span className="plan-best">{p.best}</span>
-              <span className="plan-price"><b>{rp(p.price_idr)}</b><span className="mut">/bln</span></span>
             </label>
           ))}
         </div>
