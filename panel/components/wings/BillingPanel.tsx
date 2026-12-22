@@ -9,6 +9,17 @@ import Link from "next/link";
 import { useConfirmDialog, usePromptDialog } from "@/components/ui/ConfirmDialog";
 
 type Plan = { id: string; name: string; ram_mb: number; cpu_pct: number; storage_gb: number; slots: number; price_idr: number; best: string; active: number };
+
+/** RAM paket disimpan dalam MB (mesin butuh MB) tapi dibaca manusia dalam GB. */
+const gb = (mb: number) => `${(mb / 1024).toLocaleString("id-ID", { maximumFractionDigits: 2 })} GB`;
+
+// Ikon baris spesifikasi: garis 1,6px seperti ikon panel lain, bukan emoji.
+const SPEC_ICONS = {
+  cpu: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9.5 9.5h5v5h-5zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" /></svg>,
+  ram: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="1.5" /><path d="M7 17v2M12 17v2M17 17v2M7 10h2M11 10h2M15 10h2" /></svg>,
+  disk: <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5" /><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></svg>,
+  slot: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" /><path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5M16 5.5a2.8 2.8 0 0 1 0 5.4M17 14c2.4.4 4 2.3 4 5" /></svg>,
+} as const;
 type Sub = { server_uuid: string; server_name?: string; user_id?: number; plan_id: string | null; price_idr: number; period_end: string | null; status: string; grace_end: string | null };
 type Topup = { id: number; user_id: number; username?: string; amount: number; note?: string | null; status: string; created_at: string };
 type Order = { id: number; user_id: number; username?: string; plan: string; server_name: string; loader: string; mc_version: string; status: string; error: string | null; geyser?: number | boolean; created_at: string };
@@ -336,14 +347,16 @@ export default function BillingPanel() {
                 onChange={() => setPlan(p.id)}
               />
               <span className="plan-top">
-                <span className="mod-ic" aria-hidden="true">▣</span>
+                {/* Ikon = tekstur item Minecraft yang sama dengan nama paket. */}
+                <img className="mod-ic plan-tex" src={`/plans/${p.id}.png`} alt="" aria-hidden="true" />
                 <b className="plan-nm">{p.name}</b>
                 {plan === p.id && <span className="chip ok plan-chk">dipilih</span>}
               </span>
-              <span className="mod-desc">
-                {[`${p.ram_mb} MB RAM`, `${p.cpu_pct}% CPU`, `${p.storage_gb} GB`, `${p.slots} slot`].map((t) => (
-                  <span key={t}>{t}</span>
-                ))}
+              <span className="plan-specs">
+                <span title="RAM">{SPEC_ICONS.ram}{gb(p.ram_mb)}</span>
+                <span title="CPU">{SPEC_ICONS.cpu}{p.cpu_pct}%</span>
+                <span title="Disk">{SPEC_ICONS.disk}{p.storage_gb} GB</span>
+                <span title="Slot">{SPEC_ICONS.slot}{p.slots} slot</span>
               </span>
               <span className="plan-best">{p.best}</span>
               <span className="plan-price"><b>{rp(p.price_idr)}</b><span className="mut">/bln</span></span>
@@ -606,7 +619,7 @@ export default function BillingPanel() {
             <div className="node-form b-form">
               {(adm?.plans ?? []).map((p) => (
                 <label key={p.id} className="field">
-                  <span>{p.name} · {p.ram_mb} MB · {p.cpu_pct}%</span>
+                  <span>{p.name} · {gb(p.ram_mb)} · {p.cpu_pct}%</span>
                   <input
                     type="number"
                     defaultValue={p.price_idr}
