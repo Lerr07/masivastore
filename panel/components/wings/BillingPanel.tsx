@@ -324,9 +324,9 @@ export default function BillingPanel() {
         </div>
 
         <h2 className="sect-head">Sewa server baru</h2>
-        <div className="mod-grid" role="radiogroup" aria-label="Pilih paket">
+        <div className="plan-grid" role="radiogroup" aria-label="Pilih paket">
           {me.plans.map((p) => (
-            <label key={p.id} className={`mod-card${plan === p.id ? " on" : ""}`}>
+            <label key={p.id} className={`plan-card${plan === p.id ? " on" : ""}`}>
               <input
                 type="radio"
                 name="plan"
@@ -335,23 +335,24 @@ export default function BillingPanel() {
                 checked={plan === p.id}
                 onChange={() => setPlan(p.id)}
               />
-              <div className="mod-ic" aria-hidden="true">▣</div>
-              <div>
-                <div><b>{p.name}</b></div>
-                <div className="mod-desc">
-                  {[`${p.ram_mb} MB RAM`, `${p.cpu_pct}% CPU`, `${p.storage_gb} GB`, `${p.slots} slot`].map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
-                </div>
-                <div className="mut">{p.best}</div>
-              </div>
-              <div className="mod-price"><b>{rp(p.price_idr)}</b><span className="mut">/bln</span></div>
+              <span className="plan-top">
+                <span className="mod-ic" aria-hidden="true">▣</span>
+                <b className="plan-nm">{p.name}</b>
+                {plan === p.id && <span className="chip ok plan-chk">dipilih</span>}
+              </span>
+              <span className="mod-desc">
+                {[`${p.ram_mb} MB RAM`, `${p.cpu_pct}% CPU`, `${p.storage_gb} GB`, `${p.slots} slot`].map((t) => (
+                  <span key={t}>{t}</span>
+                ))}
+              </span>
+              <span className="plan-best">{p.best}</span>
+              <span className="plan-price"><b>{rp(p.price_idr)}</b><span className="mut">/bln</span></span>
             </label>
           ))}
         </div>
         <div className="panel" style={{ marginTop: 16 }}>
           <div className="ph2"><h2>Detail server</h2></div>
-          <div className="node-form">
+          <div className="node-form b-form">
             <label className="field"><span>Nama server</span>
               <input value={srvName} onChange={(e) => setSrvName(e.target.value)} placeholder="nama servermu" maxLength={40} />
               {srvName.trim().length > 0 && srvName.trim().length < 3 && <span className="hint">minimal 3 karakter</span>}
@@ -413,7 +414,7 @@ export default function BillingPanel() {
               </p>
             )}
           </div>
-          <div className="node-form">
+          <div className="node-form b-form">
             <label className="field"><span>Nominal (Rp)</span>
               <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} min={1000} max={5000000} step={1000} />
               {Number(amount) > 5000000 && <span className="hint">maksimal Rp 5.000.000</span>}
@@ -495,7 +496,7 @@ export default function BillingPanel() {
         <div id="panel-kelola" role="tabpanel" aria-labelledby="tab-kelola" hidden={tab !== "kelola"}>
           <div className="panel">
             <div className="ph2"><h2>Menunggu persetujuan</h2>
-              <span className="mut">{pendingTopups.length} top-up · {pendingOrders.length} pesanan</span>
+              <span className="s">{pendingTopups.length} top-up · {pendingOrders.length} pesanan</span>
             </div>
             {pendingCount === 0 && <div className="pad mut">Tidak ada yang menunggu.</div>}
             {pendingTopups.map((t) => (
@@ -602,7 +603,7 @@ export default function BillingPanel() {
 
           <div className="panel">
             <div className="ph2"><h2>Harga paket</h2><span className="s">berlaku untuk pesanan berikutnya</span></div>
-            <div className="node-form">
+            <div className="node-form b-form">
               {(adm?.plans ?? []).map((p) => (
                 <label key={p.id} className="field">
                   <span>{p.name} · {p.ram_mb} MB · {p.cpu_pct}%</span>

@@ -1495,3 +1495,43 @@ button.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
 .srv-geyser input { width: auto; flex: 0 0 auto; margin-top: 2px; accent-color: var(--accent); }
 .srv-geyser b { font-weight: 600; font-size: 12.5px; }
 .srv-geyser .hint { color: var(--mut); font-size: 11.5px; line-height: 1.5; margin-top: 2px; }
+
+/* ---------- billing: kartu paket + formulir ----------
+   .node-form di Billing dipakai langsung di dalam .panel (tanpa .pad): tanpa
+   padding, input menempel garis panel (diukur: kiri input 263 = tepi panel)
+   dan medan selebar 1139px. Grid 3 kolom membatasi medan ke lebar isinya. */
+.b-form {
+  display: grid; gap: 12px 14px; padding: 14px 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
+}
+.b-form > .btns, .b-form > .srv-geyser { grid-column: 1 / -1; }
+.b-form .srv-geyser { max-width: 560px; }
+@media (max-width: 1120px) { .b-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .b-form { grid-template-columns: minmax(0, 1fr); } }
+/* Kartu paket: anatomi vertikal supaya 8 kartu mengisi 4 kolom × 2 baris rapi
+   (kisi 3 kolom menyisakan baris terakhir 2 dari 3 dan lubang di kanan). */
+.plan-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.plan-card {
+  display: flex; flex-direction: column; gap: 8px; height: 100%;
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--panel); cursor: pointer; min-width: 0;
+}
+.plan-card:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.plan-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.plan-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.plan-top .mod-ic { width: 24px; height: 24px; }
+.plan-nm {
+  font-size: 13px; font-weight: 600; min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.plan-chk { margin-left: auto; flex: 0 0 auto; }
+.plan-best { font-size: 12.5px; color: var(--mut); line-height: 1.45; text-wrap: pretty; margin-top: auto; }
+.plan-price {
+  display: flex; align-items: baseline; justify-content: flex-end; gap: 3px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.plan-price b { font-size: 14px; }
+@media (max-width: 560px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
