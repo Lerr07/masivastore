@@ -11,14 +11,30 @@ Repo ini adalah **kode sumber lengkap** dari VPS produksi `173.212.202.60`, term
 skrip root, unit systemd, dan vhost nginx yang dulu hanya hidup di mesin itu.
 Tujuan: `git clone` di mesin baru, lalu panel dan portal berjalan tanpa menebak apa pun.
 
-## Pasang di mesin baru (satu perintah)
+## Pasang di mesin baru
+
+Repo ini **private**. Mesin baru butuh kredensial GitHub dulu, pilih salah satu:
 
 ```bash
-# prasyarat: Debian/Ubuntu, root, Node >= 22 (node:sqlite)
-git clone https://github.com/Lerr07/masivastore.git /opt/masivastore
+# A. lewat gh (paling singkat, sekali jalan)
+gh auth login                                   # login sebagai Lerr07
+gh repo clone Lerr07/masivastore /opt/masivastore
+
+# B. HTTPS + personal access token (scope `repo`)
+git clone https://<token>@github.com/Lerr07/masivastore.git /opt/masivastore
+
+# C. SSH key (tambahkan public key ke akun GitHub lebih dulu)
+git clone git@github.com:Lerr07/masivastore.git /opt/masivastore
+```
+
+Lalu:
+
+```bash
 cd /opt/masivastore
 sudo ./panel/deploy/install.sh
 ```
+
+Prasyarat: Debian/Ubuntu, root, Node >= 22 (`node:sqlite`), nginx.
 
 `install.sh` idempoten dan melakukan semuanya: membuat user sistem
 (`mcpanel`, `mcportal`, `pterodactyl`), menyalin kode ke `/opt/mc-dash-next` dan
