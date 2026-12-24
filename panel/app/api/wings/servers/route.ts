@@ -22,7 +22,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const STATE_TIMEOUT_MS = 5_000;
+// Batas tunggu per server saat membaca state. Polling 5 detik tidak boleh
+// menghabiskan lebih dari satu interval untuk satu node yang bisu: dulu 5_000ms
+// berarti setiap kunjungan menunggu lima detik penuh di skeleton, lalu statusnya
+// tidak pernah diperbarui lagi. 1_400ms cukup untuk Wings di LAN, dan node yang
+// lebih lambat dilaporkan "tak dilaporkan" — bukan memblokir seluruh daftar.
+const STATE_TIMEOUT_MS = 1_400;
 
 export async function GET() {
   const me = await requireUser();
@@ -33,14 +38,23 @@ export async function GET() {
   const rows = await Promise.all(
     servers.map(async (srv) => {
       let state: string | null = null;
+      // Kenapa state kosong itu penting dibedakan: "wingTimeout" (Wings tidak
+      // menjawab dalam batas waktu) dan "wingError" (Wings menolak / token salah)
+      // butuh kalimat berbeda di daftar. Menyatukan keduanya jadi "tak diketahui"
+      // membuat operator tidak bisa membedakan server mati dari panel yang buta.
+      let stateProbe: "live" | "timeout" | "error" = "timeout";
       try {
         const s = await Promise.race([
           wingsServerState(srv.node_id, srv.uuid),
           new Promise<null>((r) => setTimeout(() => r(null), STATE_TIMEOUT_MS)),
         ]);
-        state = s ? s.state : null;
+        if (s) {
+          state = s.state;
+          stateProbe = "live";
+        }
       } catch {
         state = null;
+        stateProbe = "error";
       }
       return {
         uuid: srv.uuid,
@@ -51,6 +65,7 @@ export async function GET() {
         allocation: `${srv.allocation_ip}:${srv.allocation_port}`,
         public_port: srv.public_port ?? null,
         state,
+        state_probe: stateProbe,
         install_status: srv.status,
         provision_status: srv.provision_status,
         provision_error: srv.provision_error,

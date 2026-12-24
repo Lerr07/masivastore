@@ -1,0 +1,48 @@
+#!/bin/bash
+# Render /etc/nginx/snippets/wings-nodes.conf dari daftar node yang ditulis panel.
+# Panel tidak menulis file root; ia hanya menaruh JSON di data dir. Semua nilai
+# di sini divalidasi sebelum masuk konfigurasi nginx.
+set -euo pipefail
+SRC=/opt/mc-dash-next/data/wings-nodes.json
+OUT=/etc/nginx/snippets/wings-nodes.conf
+
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+
+python3 - "$SRC" > "$TMP" <<'PY'
+import json, sys
+rows = []
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+out = ["# dibuat otomatis oleh panel MasivaStore — jangan diedit manual\n"]
+seen = set()
+for r in rows:
+    try:
+        nid = int(r["id"]); port = int(r["daemon_port"])
+    except Exception:
+        continue
+    if nid in seen or not (1 <= nid <= 9999) or not (1 <= port <= 65535):
+        continue
+    seen.add(nid)
+    out.append(f"""location /wings-node{nid}/ {{
+    proxy_pass http://127.0.0.1:{port}/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 86400;
+    proxy_buffering off;
+}}
+""")
+sys.stdout.write("".join(out))
+PY
+
+install -m 644 "$TMP" "$OUT"
+nginx -t >/dev/null 2>&1 || { echo "nginx -t gagal setelah render" >&2; exit 1; }
+systemctl reload nginx
+echo "sinkron: $(grep -c 'location /wings-node' "$OUT") node"

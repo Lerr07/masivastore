@@ -1,0 +1,114 @@
+#!/bin/bash
+# Watchdog mount sshfs SEMUA node remote (MasivaStore panel).
+#
+# Daftar node dibaca dari /opt/mc-dash-next/data/wings-mounts.json
+# ({id, ssh_port, ssh_host?}) — node baru yang diisi ssh_port-nya otomatis ikut
+# dijaga tanpa edit skrip ini.
+#
+# Dua mode gagal yang dijaga:
+#  1. Tunnel mati tapi sshd masih memegang port -> koneksi baru diterima OS lalu
+#     diam. sshfs tanpa `reconnect` mati -> EIO (kelihatan), bukan menggantung.
+#  2. sshfs mati/lepas biasa -> di-remount kalau tunnelnya hidup.
+#
+# Panel hanya di-restart kalau benar-benar ikut macet.
+#
+# fd 9 (lock) WAJIB ditutup untuk anak yang berumur panjang: sshfs yang lahir
+# dari wings-volume-mount mewarisi fd itu dan memegang flock selamanya, sehingga
+# semua run watchdog berikutnya keluar di `flock -n 9` tanpa satu baris log.
+set -u
+
+J=/opt/mc-dash-next/data/wings-mounts.json
+PANEL=mc-dash-next
+PANEL_URL=http://127.0.0.1:8081
+DEFAULT_HOST=95.135.92.32
+
+log() { logger -t wings-mount-watchdog -- "$*"; }
+
+exec 9>/run/wings-mount-watchdog.lock
+flock -n 9 || exit 0
+
+# Operasi volume besar (rsync migrasi node, tar backup) memenuhi pipa FUSE
+# selama menit-menitan; stat 5 detik pun timeout dan dulu mount yang SEHAT
+# dibunuh di tengah salinan. Selama ada proses seperti itu, watchdog diam.
+volume_io() {
+  # Unit salin volume (migrasi node) punya cgroup sendiri; jangan ikut dibunuh.
+  systemctl is-active --quiet 'wings-migrate-*' 2>/dev/null && return 0
+  # [p] supaya grep-nya tidak mencocokkan dirinya sendiri.
+  ps -eo cmd= 2>/dev/null | grep -qE '^rsync |^tar |[p]terodactyl-volume' && return 0
+  return 1
+}
+if volume_io; then
+  log "ada operasi volume berjalan — watchdog tidak turun tangan"
+  exit 0
+fi
+
+# sehat = benar-benar mount FUSE dan masih menjawab (bukan direktori kosong di
+# ext4). Ambang longgar: sshfs sibuk bisa lambat walau sehat.
+healthy() {
+  [ "$(timeout 20 stat -f -c %T "$1" 2>/dev/null)" = fuseblk ] &&
+    timeout 20 stat -c %n "$1" >/dev/null 2>&1
+}
+release() { fusermount3 -uz "$1" 2>/dev/null; pkill -9 -f "sshfs .*$1" 2>/dev/null; }
+
+# Panel macet = halaman login terjawab tapi chunk statis tidak pernah datang.
+# Return 0 = macet, 1 = sehat.
+panel_wedged() {
+  curl -sf -m 8 -o /dev/null "$PANEL_URL/login" || return 0
+  local chunk
+  chunk=$(curl -s -m 8 "$PANEL_URL/login" | grep -oE '/_next/static/[^"]+\.js' | head -1)
+  [ -n "$chunk" ] || return 1
+  curl -sf -m 8 -o /dev/null "$PANEL_URL$chunk" && return 1
+  return 0
+}
+
+[ -f "$J" ] || { log "tidak ada $J — tidak ada node remote"; exit 0; }
+
+NODES=$(python3 - "$J" <<'PY' 2>/dev/null
+import json, sys
+try:
+    rows = json.load(open(sys.argv[1]))
+except Exception:
+    rows = []
+for r in rows:
+    try:
+        nid = int(r["id"]); port = int(r["ssh_port"])
+    except Exception:
+        continue
+    if 1 <= nid <= 9999 and 1 <= port <= 65535:
+        print(nid, port, r.get("ssh_host") or "95.135.92.32")
+PY
+)
+[ -n "$NODES" ] || exit 0
+
+touched=0
+while read -r NODE_ID PORT HOST; do
+  [ -n "${NODE_ID:-}" ] || continue
+  MP="/mnt/wings-node${NODE_ID}"
+  healthy "$MP" && continue
+  touched=1
+  log "mount $MP tidak sehat — membebaskan FUSE"
+  release "$MP"
+  for _ in $(seq 15); do
+    [ "$(stat -f -c %T "$MP" 2>/dev/null)" != fuseblk ] && break
+    sleep 1
+  done
+  if timeout 8 bash -c "</dev/tcp/${HOST}/${PORT}" 2>/dev/null; then
+    if timeout 25 env WINGS_MOUNT_HOST="$HOST" /usr/local/bin/wings-volume-mount "$NODE_ID" mount "$PORT" >/dev/null 2>&1 9>&- && healthy "$MP"; then
+      log "remount $MP OK"
+    else
+      log "remount $MP GAGAL (tunnel hidup tapi tak menjawab) — dibiarkan lepas"
+      release "$MP"
+    fi
+  else
+    log "tunnel ${HOST}:${PORT} tidak ada — skip remount $MP"
+  fi
+done <<< "$NODES"
+
+[ "$touched" = 1 ] || exit 0
+
+if panel_wedged; then
+  log "panel ${PANEL} macet — restart"
+  systemctl restart "$PANEL" 9>&-
+else
+  log "panel ${PANEL} masih sehat — tidak di-restart"
+fi

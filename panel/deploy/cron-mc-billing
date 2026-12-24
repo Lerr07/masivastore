@@ -1,0 +1,2 @@
+# Perpanjang langganan panel tiap hari 03:07 (token di /etc/mc-billing-token)
+7 3 * * * root /usr/bin/curl -sf -m 120 -H "X-Billing-Token: $(cat /etc/mc-billing-token)" http://127.0.0.1:8081/api/cron/billing >>/var/log/mc-billing.log 2>&1

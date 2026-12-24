@@ -575,10 +575,20 @@ Header halaman (`Dashboard`, subjudul `3 server · 1 hidup`) + aksi `Buat server
 dari `/servers`.
 
 ### Servers (`/servers`)
-Tabel yang sama dengan Dashboard, ditambah kolom aksi `Detail` + `Hapus` (172px). Panel `Semua
-server` diberi subjudul `menghapus…` saat aksi berjalan. Di bawah tabel ada satu paragraf hint yang
-menjelaskan dua tingkat hapus: lepas dari daftar (agent tetap hidup) vs hapus total (world, folder,
-unit systemd — hanya untuk server yang melaporkan slug).
+Daftar, bukan tabel: `.srvrow` = grid `minmax(0,1fr) 116px auto` — identitas (nama + satu baris
+meta), chip keadaan, lalu aksi. Satu aksi kontekstual per baris (`Hidupkan` saat mati, `Hentikan`
+saat hidup) plus menu `⋯` berisi Konsol / Salin alamat / Mulai ulang; tidak ada empat tombol setara.
+`Hentikan` dan `Mulai ulang` lewat `ConfirmDialog` yang menyebut nama server dan akibatnya.
+
+Keadaan dilaporkan dengan kata yang berbeda per sebab: Wings menjawab `running`/`starting`/`stopped`/
+`crashed`, Wings diam dalam 1,4 detik → `tak menjawab`, Wings menolak → `tak terjangkau`. API
+mengirim `state_probe` (`live`/`timeout`/`error`) supaya panel tidak pernah menyatukan tiga fakta
+berbeda jadi satu kata. Saat semua baris buta, satu `.blindnote` di atas daftar menjelaskan sebabnya
+dan tautan per baris turun jadi `.quiet` — enam tombol identik hanya mengulang kalimat yang sama.
+
+Panel menyegarkan diri tiap 5 detik (berhenti saat `document.hidden`) dan mencetak `Diperbarui pukul
+HH.MM.SS` di `.ph2 .right`; penyegaran yang gagal tidak mengosongkan daftar — ia menandai data basi
+di banner dan di label waktu.
 
 ### Detail server (`/servers/<id>?tab=`)
 Header: `← Semua server`, nama server, dan baris `loader version · address · state` dengan chip

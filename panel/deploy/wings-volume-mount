@@ -1,0 +1,61 @@
+#!/bin/bash
+# Mount volume Wings node remote lewat sshfs (tunnel SSH <host>:<port>).
+# Panel memakai /mnt/wings-node<id> sebagai pengganti /var/lib/pterodactyl/volumes
+# milik node itu. Node lokal tidak butuh mount: panel membaca path aslinya.
+#
+# uid/gid ada dua sisi:
+#   sisi klien  = uid proses panel (default: mcpanel) agar panel bisa menulis;
+#   sisi remote = user `pterodactyl` di node, pemilik volume yang sama dengan
+#                 uid container Wings (default 999).
+#
+# Host remote dicari berurutan: env WINGS_MOUNT_HOST -> data/wings-mounts.json
+# (ssh_host per node) -> default gateway rathole. Jadi node baru yang di-relay
+# lewat gateway lain cukup menulis ssh_host di json, tanpa edit skrip ini.
+set -u
+NODE_ID="${1:-}"
+ACTION="${2:-mount}"
+PORT="${3:-2024}"
+REMOTE_USER="${WINGS_MOUNT_USER:-pterodactyl}"
+REMOTE_PATH="${WINGS_VOLUME_PATH:-/var/lib/pterodactyl/volumes}"
+KEY="${WINGS_MOUNT_KEY:-/root/.ssh/id_vps_node1}"
+DEFAULT_HOST="95.135.92.32"
+REMOTE_HOST="${WINGS_MOUNT_HOST:-}"
+if [ -z "$REMOTE_HOST" ]; then
+  REMOTE_HOST=$(python3 - "$NODE_ID" <<'PY' 2>/dev/null
+import json, sys
+try:
+    rows = json.load(open("/opt/mc-dash-next/data/wings-mounts.json"))
+except Exception:
+    rows = []
+for r in rows:
+    try:
+        if int(r.get("id", 0)) == int(sys.argv[1]):
+            print(r.get("ssh_host") or "")
+            break
+    except Exception:
+        pass
+PY
+)
+fi
+REMOTE_HOST="${REMOTE_HOST:-$DEFAULT_HOST}"
+MP="/mnt/wings-node${NODE_ID}"
+LOCAL_UID="${WINGS_MOUNT_LOCAL_UID:-$(id -u mcpanel 2>/dev/null || echo 997)}"
+LOCAL_GID="${WINGS_MOUNT_LOCAL_GID:-$(id -g mcpanel 2>/dev/null || echo 997)}"
+
+case "$ACTION" in
+  mount)
+    mkdir -p "$MP"
+    if mountpoint -q "$MP"; then echo "sudah ter-mount: $MP"; exit 0; fi
+    chown "$LOCAL_UID:$LOCAL_GID" "$MP"
+    sshfs -o "ServerAliveInterval=15,ServerAliveCountMax=3,allow_other,default_permissions,uid=${LOCAL_UID},gid=${LOCAL_GID},port=${PORT},IdentityFile=${KEY},StrictHostKeyChecking=no,UserKnownHostsFile=/dev/null" \
+      "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_PATH}" "$MP"
+    echo "mounted $MP (panel uid $LOCAL_UID, remote $REMOTE_USER@$REMOTE_HOST:$PORT)"
+    ;;
+  unmount)
+    if mountpoint -q "$MP"; then fusermount3 -uz "$MP" && echo "unmounted $MP"; else echo "tidak ter-mount"; fi
+    ;;
+  status)
+    if mountpoint -q "$MP"; then echo "mounted"; else echo "unmounted"; fi
+    ;;
+  *) echo "pemakaian: $0 <node_id> mount|unmount|status [port]" >&2; exit 2 ;;
+esac

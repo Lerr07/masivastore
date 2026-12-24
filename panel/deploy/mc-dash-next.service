@@ -1,6 +1,6 @@
 [Unit]
 Description=MC Manager panel (Next.js)
-Documentation=file:/opt/mc-dash-next/deploy/CUTOVER.md
+Documentation=file:/opt/mc-dash-next/deploy/README.md
 After=network-online.target
 Wants=network-online.target
 
@@ -8,20 +8,24 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/opt/mc-dash-next
 Environment=NODE_ENV=production
-Environment=PORT=8080
+Environment=PORT=8081
 EnvironmentFile=-/etc/mc-dash-next.env
 
 # Jalankan langsung binary next, bukan `npx`: systemd tidak punya PATH interaktif.
 # Node dipasang di /opt/node (tarball resmi, tidak mengubah repo apt).
-ExecStart=/opt/node/bin/node /opt/mc-dash-next/node_modules/next/dist/bin/next start -p 8080
+ExecStart=/opt/node/bin/node /opt/mc-dash-next/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 8081
 
 Restart=always
 RestartSec=5
 
-# Panel tidak butuh root. Yang butuh root hanya agent.py (unit terpisah).
+# Panel tidak butuh root. Yang butuh root hanya helper di deploy/sudoers-mcpanel-nodes.
 User=mcpanel
 Group=mcpanel
-NoNewPrivileges=true
+
+# Backup/restore volume memakai sudo NOPASSWD, jadi NoNewPrivileges HARUS mati.
+# Kalau dinyalakan, `sudo -n pterodactyl-volume` gagal "no new privileges" dan
+# tombol Backup/Pulihkan berhenti bekerja tanpa sebab yang jelas di UI.
+NoNewPrivileges=false
 
 [Install]
 WantedBy=multi-user.target

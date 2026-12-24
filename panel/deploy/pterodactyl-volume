@@ -1,48 +1,163 @@
 #!/usr/bin/env bash
-# Operasi volume server yang butuh root: backup, restore, list, hapus.
-# Dipanggil panel (user mcpanel) lewat sudo NOPASSWD, argumen divalidasi ketat.
+# Operasi volume server yang butuh root: backup, restore, list, backup-file,
+# usage, fixperms. Dipanggil panel (user mcpanel) lewat sudo NOPASSWD.
+#
+# Argumen divalidasi ketat. `--root <dir>` di akhir argumen menunjuk akar volume
+# node remote (mount sshfs /mnt/wings-node<id>); tanpa itu dipakai volume lokal.
 set -euo pipefail
-VOL=""; VOL_ROOT="/var/lib/pterodactyl/volumes"
-BAK_ROOT="/var/backups/pterodactyl"
-uuid_ok() { [[ "${1:-}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
-need_uuid() { uuid_ok "$1" || { echo "uuid tidak sah" >&2; exit 2; }; VOL="$VOL_ROOT/$1"; [[ -d $VOL ]] || { echo "volume tidak ada" >&2; exit 3; }; }
+CMD="${1:-}"; shift || true
+VOL_ROOT="/var/lib/pterodactyl/volumes"
+if [[ ${1:-} == "--root" ]]; then echo "pakai: <cmd> <uuid> [nama] [--root <dir>]" >&2; exit 2; fi
 
-case "${1:-}" in
+ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --root) VOL_ROOT="${2:-}"; shift 2 ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+[[ ${#ARGS[@]} -gt 0 ]] || { echo "uuid wajib" >&2; exit 2; }
+UUID="${ARGS[0]}"
+EXTRA="${ARGS[1]:-}"
+
+# Akar volume harus salah satu dari dua bentuk ini — jangan biarkan path bebas
+# masuk dari pemanggil (panel sudah memvalidasi, ini lapis kedua).
+[[ "$VOL_ROOT" =~ ^(/var/lib/pterodactyl/volumes|/mnt/wings-node[0-9]+)$ ]] || { echo "root tidak sah: $VOL_ROOT" >&2; exit 2; }
+uuid_ok() { [[ "${1:-}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; }
+need_uuid() {
+  uuid_ok "$1" || { echo "uuid tidak sah" >&2; exit 2; }
+  VOL="$VOL_ROOT/$1"
+  [[ -d $VOL ]] || { echo "volume tidak ada" >&2; exit 3; }
+}
+BAK_ROOT="/var/backups/pterodactyl"
+
+case "$CMD" in
   backup)
-    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
-    name="${3:-$(date +%Y%m%d-%H%M%S)}"
+    need_uuid "$UUID"; mkdir -p "$BAK_ROOT/$UUID"
+    name="${EXTRA:-$(date +%Y%m%d-%H%M%S)}"
     [[ "$name" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "nama tidak sah" >&2; exit 2; }
-    tar -czf "$BAK_ROOT/${2}/${name}.tar.gz" -C "$VOL" .
+    tar --numeric-owner -czf "$BAK_ROOT/$UUID/$name.tar.gz" -C "$VOL" .
     echo "$name.tar.gz" ;;
   list)
-    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
-    find "$BAK_ROOT/${2}" -maxdepth 1 -name "*.tar.gz" -printf "%f %s %TY-%Tm-%TdT%TH:%TM:%TS\n" | sort -r ;;
+    need_uuid "$UUID"; mkdir -p "$BAK_ROOT/$UUID"
+    find "$BAK_ROOT/$UUID" -maxdepth 1 -name "*.tar.gz" -printf "%f %s %TY-%Tm-%TdT%TH:%TM:%TS\n" | sort -r ;;
   restore)
-    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    need_uuid "$UUID"; f="$BAK_ROOT/$UUID/$EXTRA"
     [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
     [[ -f "$f" ]] || { echo "backup tidak ada" >&2; exit 3; }
     find "$VOL" -mindepth 1 -delete
-    tar -xzf "$f" -C "$VOL"
-    chown -R pterodactyl:pterodactyl "$VOL"; echo ok ;;
+    # --no-same-owner: kepemilikan di volume remote diatur sshfs, bukan tar.
+    tar --no-same-owner -xzf "$f" -C "$VOL"
+    # Volume lokal (milik Wings sendiri) tetap diseragamkan ke user pterodactyl.
+    case "$VOL" in
+      /mnt/wings-node*) : ;;
+      *) chown -R pterodactyl:pterodactyl "$VOL" 2>/dev/null || true ;;
+    esac
+    echo ok ;;
   delete)
-    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    need_uuid "$UUID"; f="$BAK_ROOT/$UUID/$EXTRA"
     [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
     rm -f -- "$f"; echo ok ;;
   backup-file)
     # Kirim isi satu arsip ke stdout (tombol Unduh backup).
-    need_uuid "${2:-}"; f="$BAK_ROOT/${2}/${3:-}"
+    need_uuid "$UUID"; f="$BAK_ROOT/$UUID/$EXTRA"
     [[ "$f" =~ ^/var/backups/pterodactyl/[0-9a-f-]{36}/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "berkas tidak sah" >&2; exit 2; }
     [[ -f "$f" ]] || { echo "backup tidak ada" >&2; exit 3; }
     cat -- "$f" ;;
   usage)
     # Total byte seluruh backup server ini (untuk kuota di UI).
-    need_uuid "${2:-}"; mkdir -p "$BAK_ROOT/${2}"
-    find "$BAK_ROOT/${2}" -maxdepth 1 -name '*.tar.gz' -printf '%s\n' | awk '{s+=$1} END{print s+0}' ;;
+    need_uuid "$UUID"; mkdir -p "$BAK_ROOT/$UUID"
+    find "$BAK_ROOT/$UUID" -maxdepth 1 -name '*.tar.gz' -printf '%s\n' | awk '{s+=$1} END{print s+0}' ;;
+  migrate-copy)
+    # Mulai salinan volume sebagai unit systemd transient, lalu keluar segera.
+    # Argumen: migrate-copy <uuid> <akar tujuan> --root <akar asal>
+    #
+    # Kenapa transient unit, bukan proses anak panel: rsync ikut cgroup
+    # mc-dash-next, dan systemd membunuh seluruh cgroup saat panel restart.
+    # Panel memang restart sendiri kalau sshfs menggantung, jadi salinan besar
+    # selalu mati di tengah kalau dijalankan sebagai anak panel.
+    DST_ROOT="${EXTRA:-}"
+    [[ "$DST_ROOT" =~ ^(/var/lib/pterodactyl/volumes|/mnt/wings-node[0-9]+)$ ]] || { echo "akar tujuan tidak sah: $DST_ROOT" >&2; exit 2; }
+    [[ "$DST_ROOT" != "$VOL_ROOT" ]] || { echo "akar tujuan sama dengan akar asal" >&2; exit 2; }
+    need_uuid "$UUID"
+    command -v rsync >/dev/null || { echo "rsync tidak terpasang" >&2; exit 4; }
+    # Nomor node tujuan/port SSH dibawa ke unit supaya ia bisa me-remount sshfs
+    # sendiri setelah koneksi putus (WINGS_NODE_ID/WINGS_SSH_PORT dari panel).
+    UNIT="wings-migrate-${UUID}"
+    systemctl stop "$UNIT.service" 2>/dev/null || true
+    rm -f "/run/wings-migrate-$UUID.pct" "/run/wings-migrate-$UUID.done"
+    systemd-run --unit="$UNIT" --collect --description="Salin volume $UUID" \
+      --setenv="WINGS_NODE_ID=${WINGS_NODE_ID:-0}" \
+      --setenv="WINGS_SSH_PORT=${WINGS_SSH_PORT:-2024}" \
+      /usr/local/bin/pterodactyl-volume _migrate-run "$UUID" "$DST_ROOT" "$VOL_ROOT" >/dev/null
+    echo "started $UNIT" ;;
+  _migrate-run)
+    # Internal: dipanggil unit transient di atas.
+    # Progres: /run/wings-migrate-<uuid>.pct — hasil: .done ("0" = sukses).
+    #
+    # Tautan node remote di sini ~20 KB/s dan sshfs memutus koneksi tiap
+    # beberapa menit. Salinan diulang: rsync --partial --append-verify
+    # melanjutkan berkas terpotong, jadi tiap putus hanya kehilangan progres
+    # berkas terakhir.
+    UUID="${ARGS[0]:?}"
+    DST_ROOT="${ARGS[1]:?}"
+    SRC_ROOT="${ARGS[2]:?}"
+    SRC="$SRC_ROOT/$UUID"
+    DST="$DST_ROOT/$UUID"
+    PCT="/run/wings-migrate-$UUID.pct"
+    DONE="/run/wings-migrate-$UUID.done"
+    NODE_ID="${WINGS_NODE_ID:-0}"
+    SSH_PORT="${WINGS_SSH_PORT:-2024}"
+
+    rm -f "$DONE"; mkdir -p "$DST"; find "$DST" -mindepth 1 -delete
+    printf '0' > "$PCT"
+
+    TOTAL=$(du -sb "$SRC" 2>/dev/null | cut -f1); TOTAL=${TOTAL:-0}
+    RS_ARGS=(-rlptD --no-owner --no-group --partial --append-verify --no-inc-recursive --timeout=90)
+    RC=1
+    for attempt in $(seq 1 60); do
+      if [ "$attempt" -gt 1 ]; then
+        # sshfs sering mati setelah abort; naikkan ulang sebelum mencoba lagi.
+        if ! mountpoint -q "$DST_ROOT" 2>/dev/null; then
+          /usr/local/bin/wings-volume-mount "$NODE_ID" mount "$SSH_PORT" >/dev/null 2>&1 || true
+          sleep 3
+        fi
+      fi
+      rsync "${RS_ARGS[@]}" "$SRC"/ "$DST"/ &
+      RS=$!
+      while kill -0 "$RS" 2>/dev/null; do
+        cur=$(du -sb "$DST" 2>/dev/null | cut -f1); cur=${cur:-0}
+        if [ "$TOTAL" -gt 0 ]; then
+          pct=$(( cur * 100 / TOTAL )); [ "$pct" -gt 99 ] && pct=99
+          printf '%s' "$pct" > "$PCT"
+        fi
+        sleep 3
+      done
+      wait "$RS"; RC=$?
+      if [ "$RC" -eq 0 ]; then break; fi
+      logger -t wings-migrate "salinan putus (kode $RC), percobaan $attempt/60 — lanjut"
+    done
+
+    if [ "$RC" -ne 0 ]; then
+      echo "$RC" > "$DONE"; echo "rsync gagal setelah 60 percobaan (kode $RC)" >&2; exit 5
+    fi
+
+    # Verifikasi ukuran: salinan terpotong tidak boleh diteruskan sebagai sukses.
+    GOT=$(du -sb "$DST" 2>/dev/null | cut -f1); GOT=${GOT:-0}
+    if [ "$TOTAL" -gt 0 ] && [ "$GOT" -lt "$TOTAL" ]; then
+      echo "6" > "$DONE"; echo "ukuran tujuan $GOT < sumber $TOTAL" >&2; exit 6
+    fi
+
+    printf '100' > "$PCT"
+    case "$DST" in
+      /mnt/wings-node*) chmod -R g+rwX "$DST" 2>/dev/null || true ;;
+      *) chown -R pterodactyl:pterodactyl "$DST"; chmod -R g+rwX "$DST"; chmod g+s "$DST" ;;
+    esac
+    echo "0" > "$DONE" ;;
   fixperms)
     # Wings kadang membuat volume dengan mode 2755 (tanpa g+w), padahal panel
-    # menulis sebagai mcpanel yang hanya anggota grup `pterodactyl`. Panel
-    # memanggil ini sekali saat tulis/zig pertama gagal EACCES.
-    need_uuid "${2:-}"
+    # menulis sebagai mcpanel yang hanya anggota grup `pterodactyl`.
+    need_uuid "$UUID"
     chmod -R g+rwX "$VOL" && chmod g+s "$VOL" && echo ok ;;
-  *) echo "pakai: backup|list|restore|delete|backup-file|usage|fixperms <uuid> [nama]" >&2; exit 1 ;;
+  *) echo "pakai: backup|list|restore|delete|backup-file|usage|fixperms|migrate-copy <uuid> [nama] [--root <dir>]" >&2; exit 1 ;;
 esac

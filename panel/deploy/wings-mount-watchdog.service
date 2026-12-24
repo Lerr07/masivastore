@@ -1,0 +1,9 @@
+[Unit]
+Description=Watchdog mount volume node Wings (sshfs) untuk panel MasivaStore
+
+[Service]
+Type=oneshot
+# sshfs/sshd anak harus tetap hidup setelah unit selesai; default (control-group)
+# akan membunuh seluruh cgroup tepat setelah ExecStart keluar.
+KillMode=process
+ExecStart=/usr/local/bin/wings-mount-watchdog

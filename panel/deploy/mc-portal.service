@@ -1,0 +1,23 @@
+[Unit]
+Description=MC Portal (Next.js)
+Documentation=file:/opt/mc-dash-next/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+SuccessExitStatus=143
+Type=simple
+WorkingDirectory=/opt/mc-portal
+Environment=NODE_ENV=production
+Environment=PORT=3001
+EnvironmentFile=-/etc/mc-portal.env
+# Jalankan binary next langsung: systemd tidak punya PATH interaktif.
+ExecStart=/opt/node/bin/node /opt/mc-portal/node_modules/next/dist/bin/next start -H 0.0.0.0 -p 8082
+Restart=always
+RestartSec=5
+User=mcportal
+Group=mcportal
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -787,15 +787,6 @@ pre.exec {
   white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; overflow: visible;
   height: auto; max-height: 220px;
 }
-.srvrow {
-  display: flex; justify-content: space-between; gap: 10px; padding: 10px 0;
-  border-bottom: 1px solid var(--line); align-items: center;
-}
-.srvrow:last-child { border-bottom: 0; }
-.srvrow .nm {
-  font-weight: 600; font-size: 13px; display: flex; gap: 8px;
-  align-items: center; flex-wrap: wrap;
-}
 .tag {
   font-size: 11.5px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line);
   color: var(--mut); text-transform: lowercase; background: var(--panel-2);
@@ -1549,3 +1540,121 @@ button.btn.p:hover { filter: brightness(1.1); background: var(--accent-btn); }
 }
 .plan-price b { font-size: 14px; }
 @media (max-width: 560px) { .plan-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- /servers: daftar server ----------
+   Satu baris = satu server. Yang berubah: satu aksi kontekstual + satu menu,
+   bukan empat tombol setara. Titik status kembali menjadi penanda warna yang
+   terbaca, chip membawa kata, dan nama server bukan lagi tautan berwarna
+   aksen (aksen hanya untuk aksi — One Accent Rule). */
+.srvtools { display: flex; align-items: center; gap: 10px; }
+.srvtools .sync {
+  font-size: 12px; color: var(--mut); font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+}
+.srvtools .sync.stale { color: var(--warn); }
+.srvfilter {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 12px 16px 0;
+}
+.srvfilter select { width: auto; min-width: 148px; }
+.srvfilter .mut { font-size: 12.5px; }
+
+.blindnote {
+  margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--line);
+  font-size: 12.5px; line-height: 1.6; color: var(--ink-2); text-wrap: pretty;
+  background: var(--warn-soft);
+}
+.blindnote a { color: inherit; text-underline-offset: 2px; }
+
+.srvlist2 { list-style: none; margin: 0; padding: 0; }
+.srvrow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px auto;
+  align-items: center; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid var(--line);
+  transition: background 0.15s;
+}
+.srvrow:last-child { border-bottom: 0; }
+.srvrow:hover { background: var(--panel-2); }
+.srvrow .nm { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.srvrow .nm b { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; }
+/* Nama server = tautan, tapi bukan aksen: hijau di halaman ini berarti "hidup".
+   Garis bawah saat hover memberi affordance tanpa meminjam warna status. */
+.srvrow .nm b a { color: var(--ink); text-decoration: none; text-underline-offset: 2px; }
+.srvrow .nm b a:hover { color: var(--accent); text-decoration: underline; }
+.srvrow .meta {
+  font-size: 12.5px; color: var(--mut); font-variant-numeric: tabular-nums;
+  min-width: 0; overflow-wrap: anywhere;
+}
+.srvrow .meta .mono { font-family: var(--mono); font-size: 12px; }
+
+/* Chip membawa kata keadaan; titik di dalamnya membawa warna. Tidak ada chip
+   selebar kolom di layar sempit — ia duduk di kolomnya sendiri. */
+.srvrow .chip { justify-self: start; min-width: 96px; justify-content: center; gap: 6px; }
+.srvrow .chip .dot {
+  width: 6px; height: 6px; border-radius: 99px; flex: 0 0 auto;
+  background: currentColor;
+}
+.srvrow[data-life="running"] .chip .dot { background: var(--ok); }
+.srvrow[data-life="starting"] .chip .dot { background: var(--accent); }
+.srvrow[data-life="stopped"] .chip .dot { background: var(--mut); }
+.srvrow[data-life="crashed"] .chip .dot,
+.srvrow[data-life="silent"] .chip .dot,
+.srvrow[data-life="refused"] .chip .dot { background: var(--bad); }
+
+.srvrow .acts { display: flex; align-items: center; gap: 8px; justify-self: end; }
+.srvrow .acts > button, .srvrow .acts > a.btn { min-width: 96px; justify-content: center; }
+/* Hentikan bukan tombol terisi: warna bahaya cukup pada teks + border saat
+   hover, sesuai DESIGN §Buttons. */
+.srvrow .acts button.d { color: var(--bad); }
+
+.more { position: relative; display: inline-flex; }
+.more .iconbtn[aria-expanded="true"] { background: var(--panel-2); border-color: var(--mut); }
+.menupop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  min-width: 184px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+.menupop > a, .menupop > button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent;
+  font-size: 12.5px; color: var(--ink-2); text-align: left; text-decoration: none; cursor: pointer;
+}
+.menupop > a:hover, .menupop > button:hover { background: var(--panel-2); color: var(--ink); }
+.menupop svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; flex: 0 0 auto; }
+
+@media (max-width: 720px) {
+  /* Di ponsel baris jadi dua tingkat: identitas di atas, chip + aksi di bawah.
+     Chip tidak lagi merentang selebar layar untuk satu kata. */
+  .srvrow { grid-template-columns: minmax(0, 1fr) auto; row-gap: 10px; }
+  .srvrow .nm { grid-column: 1 / -1; }
+  .srvrow .chip { justify-self: start; }
+  .srvrow .acts { align-self: center; }
+}
+@media (pointer: coarse) {
+  .srvrow .acts button, .srvrow .acts a.btn, .srvrow .more .iconbtn { min-height: 44px; }
+  .srvrow .more .iconbtn { min-width: 44px; }
+  .menupop > a, .menupop > button { min-height: 44px; }
+}
+/* Tautan tenang di baris: aksi yang tidak memutus apa pun dan tidak perlu
+   bersaing dengan satu tombol sungguhan di halaman. */
+.srvrow .acts a.quiet {
+  font-size: 12.5px; color: var(--mut); text-decoration: underline;
+  text-decoration-color: var(--line-2); text-underline-offset: 3px;
+  padding: 6px 2px;
+}
+.srvrow .acts a.quiet:hover { color: var(--ink); text-decoration-color: currentColor; }
+@media (pointer: coarse) { .srvrow .acts a.quiet { min-height: 44px; display: inline-flex; align-items: center; } }
+/* Label "Segarkan" tidak boleh membungkus: di kepala panel sempit ia jadi tombol
+   tiga baris setinggi 93px dan menggeser seluruh .ph2. */
+.srvtools button { white-space: nowrap; height: 30px; }
+@media (pointer: coarse) { .srvtools button { height: 40px; } }
+/* Tombol polos (<button> tanpa .btn) tidak pernah punya aturan svg, jadi ikon
+   mewarisi 24px viewBox-nya sendiri dan melar jadi 54x54 di dalam tombol 40px.
+   Ini yang membuat label terlipat tiga baris. */
+.srvtools button { display: inline-flex; align-items: center; gap: 6px; }
+.srvtools button svg {
+  width: 14px; height: 14px; flex: 0 0 auto;
+  stroke: currentColor; fill: none; stroke-width: 1.7;
+}

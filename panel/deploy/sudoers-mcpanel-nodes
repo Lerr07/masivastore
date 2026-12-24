@@ -1,0 +1,8 @@
+# Sudo NOPASSWD untuk panel (user mcpanel).
+# Dipasang ke /etc/sudoers.d/mcpanel-nodes, mode 0440, owner root.
+#
+# Alasannya: helper di bawah butuh root (mount sshfs, chmod volume, reload nginx,
+# tar/rsync di /var/lib/pterodactyl). Panel sendiri sengaja TIDAK root.
+# Tanpa baris ini, panel tetap hidup tapi backup/restore/migrasi gagal EACCES
+# dengan pesan "sudo: a password is required" di log.
+mcpanel ALL=(root) NOPASSWD: /usr/local/bin/wings-volume-mount, /usr/local/bin/wings-nginx-sync, /usr/local/bin/pterodactyl-volume

@@ -1,9 +1,38 @@
+# Dependensi & hasil build
 node_modules/
 .next/
+.next.bak/
+out/
+build/
 next-env.d.ts
 *.tsbuildinfo
-.env*.local
+npm-debug.log*
+
+# Rahasia — hanya contoh yang boleh masuk
+.env
+.env.local
+.env.production
+.env.*.local
+!.env.example
+
+# Data runtime: SQLite, sesi, job, registry Wings, backup
 data/
+*.db
+*.db-shm
+*.db-wal
+
+# Cadangan lokal & log ad-hoc (jangan pernah ikut ter-commit)
 *.bak-*
 *.bak.*
-.next.bak/
+.bak/
+lb*.log
+dev*.log
+start*.log
+
+# Python (agent.py dijalankan di host Minecraft)
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db

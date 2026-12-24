@@ -85,21 +85,37 @@ export async function ensureVolumeRoot(root: string, nodeId: number, sshPort: nu
  */
 const fixedPerms = new Set<string>();
 export async function ensureWritable(uuid: string, root: string = VOLUME_ROOT): Promise<void> {
-  if (isRemoteRoot(root)) return;
   const vol = volumeDir(uuid, root);
-  const ok = await fs
-    .access(vol, fs.constants.W_OK | fs.constants.X_OK)
-    .then(() => true)
-    .catch(() => false);
-  if (ok || fixedPerms.has(uuid)) return;
-  fixedPerms.add(uuid);
-  await runVolume(["fixperms", uuid]);
+  const ok = () =>
+    fs
+      .access(vol, fs.constants.W_OK | fs.constants.X_OK)
+      .then(() => true)
+      .catch(() => false);
+  if (await ok()) return;
+  if (fixedPerms.has(uuid)) return;
+  // Berlaku untuk lokal MAUPUN remote: node remote diakses lewat sshfs sebagai
+  // user `pterodactyl`, jadi chmod lewat mount hanya berhasil kalau pemilik
+  // volume sudah pterodactyl. Selama Wings belum chown (jendela setelah
+  // installed_at) kegagalan ditangani retry di withWritable.
+  await runVolume(volumeArgs(root, ["fixperms", uuid])).catch(() => undefined);
+  if (await ok()) fixedPerms.add(uuid);
 }
 
 /** Jalankan operasi tulis, pastikan izin lebih dulu. */
 export async function withWritable<T>(uuid: string, fn: () => Promise<T>, root: string = VOLUME_ROOT): Promise<T> {
   await ensureWritable(uuid, root);
-  return fn();
+  // Wings memanggil callback `installed_at` SEBELUM chown volume ke user container
+  // (pterodactyl). Di jendela itu sshfs membalas EACCES (SFTP PERMISSION_DENIED)
+  // walau mount sehat — tunggu chown selesai, jangan gagalkan provisioning.
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EACCES" || i >= 8) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+      await ensureWritable(uuid, root);
+    }
+  }
 }
 
 /** Samakan path relatif terhadap volume; tolak traversal keluar volume. */
