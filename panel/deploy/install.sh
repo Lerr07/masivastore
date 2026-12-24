@@ -143,6 +143,16 @@ fi
 say "Memasang unit systemd"
 install -m 644 -o root -g root "$DEPLOY/mc-dash-next.service" /etc/systemd/system/mc-dash-next.service
 install -m 644 -o root -g root "$DEPLOY/mc-portal.service"    /etc/systemd/system/mc-portal.service
+
+# Unit di repo menulis /opt/node/bin/node karena begitulah VPS produksi. Mesin
+# baru sering memakai Node dari apt (/usr/bin/node). Tanpa penyesuaian ini
+# systemd gagal 203/EXEC "Failed to locate executable /opt/node/bin/node" dan
+# install.sh melaporkan service tidak menjawab tanpa sebab yang jelas.
+if [ "$NODE_BIN" != /opt/node/bin/node ]; then
+  sed -i "s#/opt/node/bin/node#$NODE_BIN#g" /etc/systemd/system/mc-dash-next.service \
+                                           /etc/systemd/system/mc-portal.service
+  echo "ExecStart disesuaikan ke $NODE_BIN"
+fi
 install -m 644 -o root -g root "$DEPLOY/wings-mount-watchdog.service" /etc/systemd/system/wings-mount-watchdog.service
 install -m 644 -o root -g root "$DEPLOY/wings-mount-watchdog.timer"   /etc/systemd/system/wings-mount-watchdog.timer
 systemctl daemon-reload
@@ -160,22 +170,95 @@ rm -f /etc/nginx/sites-enabled/default
 
 if nginx -t 2>/dev/null; then
   systemctl reload nginx
-  echo "nginx OK"
+  echo "nginx OK (TLS aktif — sertifikat ditemukan)"
+elif [ ! -f /etc/letsencrypt/live/masivastore.my.id/fullchain.pem ]; then
+  # Belum ada sertifikat: pasang vhost versi http saja supaya nginx tetap
+  # reload dan panel bisa diuji di port 80. certbot menambahkan blok 443 sendiri
+  # saat dijalankan, jadi tidak ada yang hilang.
+  #
+  # Sengaja TIDAK memakai vhost 443 yang gagal: nginx -t yang gagal berarti
+  # reload dibatalkan, dan panel/portal jadi tidak terjangkau sama sekali.
+  warn "sertifikat TLS belum ada — memasang vhost http saja (tanpa 443)."
+  cat > /etc/nginx/sites-available/masivastore.conf <<'HTTPONLY'
+# Dipasang install.sh dalam mode http-saja karena sertifikat belum ada.
+# Jalankan `certbot --nginx -d masivastore.my.id -d www.masivastore.my.id #   -d panel.masivastore.my.id` untuk menambahkan blok 443 secara otomatis.
+server {
+    listen 80;
+    server_name masivastore.my.id www.masivastore.my.id;
+    include /etc/nginx/conf.d/security-headers.conf;
+    client_max_body_size 64m;
+    location / {
+        proxy_pass http://127.0.0.1:8082;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+
+server {
+    listen 80;
+    server_name panel.masivastore.my.id;
+    include /etc/nginx/conf.d/security-headers.conf;
+    client_max_body_size 64m;
+    add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    include /etc/nginx/snippets/wings-nodes.conf;
+    location = /robots.txt {
+        add_header Content-Type text/plain;
+        return 200 "User-agent: *
+Disallow: /
+";
+    }
+    location /wings/ {
+        proxy_pass http://127.0.0.1:8080/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 86400;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+HTTPONLY
+  if nginx -t 2>/dev/null; then
+    systemctl reload nginx
+    echo "nginx OK (mode http-saja)"
+  else
+    warn "nginx -t tetap gagal — periksa: nginx -t"
+  fi
 else
-  warn "nginx -t gagal — vhost dipasang tapi TIDAK di-reload."
-  warn "Penyebab tersering: sertifikat /etc/letsencrypt/live/masivastore.my.id belum ada."
-  warn "Perbaiki dengan: certbot --nginx -d masivastore.my.id -d www.masivastore.my.id -d panel.masivastore.my.id"
+  warn "nginx -t gagal padahal sertifikat ada — vhost TIDAK di-reload: nginx -t"
 fi
 
 # ---------------------------------------------------------------- health
 say "Memeriksa hasil"
-sleep 4
-for pair in "panel:8081" "portal:8082"; do
-  name="${pair%%:*}"; port="${pair##*:}"
-  if curl -sf -m 8 -o /dev/null "http://127.0.0.1:$port/"; then
+# Next butuh beberapa detik untuk siap; beri sampai 30 detik sebelum menyimpulkan
+# gagal, supaya health check tidak berbohong pada mesin yang lambat.
+for pair in "panel:8081:mc-dash-next" "portal:8082:mc-portal"; do
+  name="${pair%%:*}"; rest="${pair#*:}"; port="${rest%%:*}"; unit="${rest##*:}"
+  ok=0
+  for _ in $(seq 30); do
+    if curl -sf -m 3 -o /dev/null "http://127.0.0.1:$port/"; then ok=1; break; fi
+    sleep 1
+  done
+  if [ "$ok" = 1 ]; then
     echo "$name  : OK  (http://127.0.0.1:$port)"
   else
-    warn "$name  : TIDAK menjawab di :$port — cek: journalctl -u mc-dash-next -n 50"
+    warn "$name  : TIDAK menjawab di :$port setelah 30 detik"
+    warn "  status : systemctl status $unit --no-pager"
+    warn "  log    : journalctl -u $unit -n 50"
   fi
 done
 
